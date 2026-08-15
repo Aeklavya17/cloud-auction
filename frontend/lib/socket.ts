@@ -2,14 +2,21 @@ import { io, Socket } from 'socket.io-client';
 
 let socket: Socket | null = null;
 
-let SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
-if (typeof window !== 'undefined') {
-  SOCKET_URL = `http://${window.location.hostname}:5000`;
+function getSocketUrl(): string {
+  if (process.env.NEXT_PUBLIC_SOCKET_URL) {
+    return process.env.NEXT_PUBLIC_SOCKET_URL;
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:5000';
+    }
+  }
+  return 'https://cloud-auction.onrender.com';
 }
 
 export function getSocket(): Socket {
   if (!socket || !socket.connected) {
-    socket = io(SOCKET_URL, {
+    socket = io(getSocketUrl(), {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 10,
@@ -23,7 +30,7 @@ export function initSocket(sessionCode: string): Socket {
   const s = getSocket();
 
   s.on('connect', () => {
-    console.log('⚡ Connected to CloudBid Arena');
+    console.log('⚡ Connected to CloudBid Arena WebSockets');
     s.emit('joinSession', sessionCode);
   });
 

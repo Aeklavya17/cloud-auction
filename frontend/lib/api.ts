@@ -1,6 +1,15 @@
-let API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-if (typeof window !== 'undefined') {
-  API_BASE_URL = `http://${window.location.hostname}:5000/api`;
+// API client for CloudBid Arena
+
+function getBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+      return 'http://localhost:5000/api';
+    }
+  }
+  return 'https://cloud-auction.onrender.com/api';
 }
 
 async function fetchJSON(url: string, options?: RequestInit) {
@@ -18,83 +27,83 @@ async function fetchJSON(url: string, options?: RequestInit) {
 export const api = {
   // Sessions
   createSession: (data: { code: string; startingCC: number; maxTeams: number }) =>
-    fetchJSON(`${API_BASE_URL}/sessions`, { method: 'POST', body: JSON.stringify(data) }),
+    fetchJSON(`${getBaseUrl()}/sessions`, { method: 'POST', body: JSON.stringify(data) }),
 
   getSession: (code: string) =>
-    fetchJSON(`${API_BASE_URL}/sessions/${code}`),
+    fetchJSON(`${getBaseUrl()}/sessions/${code}`),
 
   listSessions: () =>
-    fetchJSON(`${API_BASE_URL}/sessions`),
+    fetchJSON(`${getBaseUrl()}/sessions`),
 
   updateSessionStatus: (id: string, status: string) =>
-    fetchJSON(`${API_BASE_URL}/sessions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    fetchJSON(`${getBaseUrl()}/sessions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 
   // Teams
   joinTeam: (data: { sessionCode: string; teamName: string; members: string[] }) =>
-    fetchJSON(`${API_BASE_URL}/teams`, { method: 'POST', body: JSON.stringify(data) }),
+    fetchJSON(`${getBaseUrl()}/teams`, { method: 'POST', body: JSON.stringify(data) }),
 
   getTeam: (sessionCode: string, teamName: string) =>
-    fetchJSON(`${API_BASE_URL}/teams/${sessionCode}/${teamName}`),
+    fetchJSON(`${getBaseUrl()}/teams/${sessionCode}/${teamName}`),
 
   getTeamById: (teamId: string) =>
-    fetchJSON(`${API_BASE_URL}/teams/id/${teamId}`),
+    fetchJSON(`${getBaseUrl()}/teams/id/${teamId}`),
 
   getTeamsBySession: (sessionCode: string) =>
-    fetchJSON(`${API_BASE_URL}/teams/session/${sessionCode}`),
+    fetchJSON(`${getBaseUrl()}/teams/session/${sessionCode}`),
 
   // Case Studies
   uploadCaseStudy: (formData: FormData) =>
-    fetch(`${API_BASE_URL}/case-studies`, { method: 'POST', body: formData }).then(r => r.json()),
+    fetch(`${getBaseUrl()}/case-studies`, { method: 'POST', body: formData }).then(r => r.json()),
 
   getCaseStudies: () =>
-    fetchJSON(`${API_BASE_URL}/case-studies`),
+    fetchJSON(`${getBaseUrl()}/case-studies`),
 
   getCaseStudy: (id: string) =>
-    fetchJSON(`${API_BASE_URL}/case-studies/${id}`),
+    fetchJSON(`${getBaseUrl()}/case-studies/${id}`),
 
   getSessionCaseStudies: (sessionId: string) =>
-    fetchJSON(`${API_BASE_URL}/case-studies/session/${sessionId}`),
+    fetchJSON(`${getBaseUrl()}/case-studies/session/${sessionId}`),
 
   // Auction
   getAuctionItems: (sessionCaseStudyId: string) =>
-    fetchJSON(`${API_BASE_URL}/auction/items/${sessionCaseStudyId}`),
+    fetchJSON(`${getBaseUrl()}/auction/items/${sessionCaseStudyId}`),
 
   getAuctionItem: (auctionItemId: string) =>
-    fetchJSON(`${API_BASE_URL}/auction/items/item/${auctionItemId}`),
+    fetchJSON(`${getBaseUrl()}/auction/items/item/${auctionItemId}`),
 
   generateAuctionItems: (sessionCaseStudyId: string, serviceIds: string[]) =>
-    fetchJSON(`${API_BASE_URL}/auction/items/generate`, {
+    fetchJSON(`${getBaseUrl()}/auction/items/generate`, {
       method: 'POST',
       body: JSON.stringify({ sessionCaseStudyId, serviceIds }),
     }),
 
   getServices: (params?: { provider?: string; category?: string }) => {
     const query = new URLSearchParams(params as Record<string, string>).toString();
-    return fetchJSON(`${API_BASE_URL}/auction/services${query ? `?${query}` : ''}`);
+    return fetchJSON(`${getBaseUrl()}/auction/services${query ? `?${query}` : ''}`);
   },
 
   getTeamPurchases: (teamId: string) =>
-    fetchJSON(`${API_BASE_URL}/auction/purchases/${teamId}`),
+    fetchJSON(`${getBaseUrl()}/auction/purchases/${teamId}`),
 
   // Leaderboard
   getLeaderboard: (sessionCode: string) =>
-    fetchJSON(`${API_BASE_URL}/leaderboard/${sessionCode}`),
+    fetchJSON(`${getBaseUrl()}/leaderboard/${sessionCode}`),
 
   getLiveLeaderboard: (sessionCode: string) =>
-    fetchJSON(`${API_BASE_URL}/leaderboard/live/${sessionCode}`),
+    fetchJSON(`${getBaseUrl()}/leaderboard/live/${sessionCode}`),
 
   getScore: (teamId: string, sessionCaseStudyId: string) =>
-    fetchJSON(`${API_BASE_URL}/leaderboard/score/${teamId}/${sessionCaseStudyId}`),
+    fetchJSON(`${getBaseUrl()}/leaderboard/score/${teamId}/${sessionCaseStudyId}`),
 
   getTeamScoreBySession: (sessionCode: string, teamId: string) =>
-    fetchJSON(`${API_BASE_URL}/leaderboard/session/${sessionCode}/team/${teamId}`),
+    fetchJSON(`${getBaseUrl()}/leaderboard/session/${sessionCode}/team/${teamId}`),
 
   // AI
   getAIHint: (data: { caseStudyId: string; currentItemName: string; teamId: string }) =>
-    fetchJSON(`${API_BASE_URL}/ai/hint`, { method: 'POST', body: JSON.stringify(data) }),
+    fetchJSON(`${getBaseUrl()}/ai/hint`, { method: 'POST', body: JSON.stringify(data) }),
 
   getAIStatus: () =>
-    fetchJSON(`${API_BASE_URL}/ai/status`),
+    fetchJSON(`${getBaseUrl()}/ai/status`),
 };
 
 export default api;
