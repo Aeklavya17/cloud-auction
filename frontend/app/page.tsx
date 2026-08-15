@@ -1,71 +1,58 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { motion, useScroll, useTransform } from 'framer-motion';
-import { Zap, GraduationCap, Users, Gavel, Trophy, ChevronDown, Cloud, Shield, Database, Cpu, Globe, ArrowRight } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Zap, GraduationCap, Users, Gavel, Trophy, Cloud, Shield, Database, Cpu, Globe, ArrowRight } from 'lucide-react';
 import Navbar from '@/components/Navbar';
+import BrandLogo from '@/components/BrandLogo';
+import DemoAuctionSimulator from '@/components/DemoAuctionSimulator';
 
 const ParticleBackground = dynamic(() => import('@/components/ParticleBackground'), { ssr: false });
-
-const fadeInUp = {
-  initial: { opacity: 0, y: 40 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] },
-};
-
-const stagger = {
-  animate: { transition: { staggerChildren: 0.12 } },
-};
 
 const roles = [
   {
     href: '/teacher',
     icon: GraduationCap,
-    title: 'Teacher',
-    description: 'Create sessions, upload case studies, manage auctions and review AI recommendations.',
-    gradient: 'linear-gradient(135deg, #6c5ce7, #a29bfe)',
-    glow: 'rgba(108, 92, 231, 0.3)',
+    title: 'Teacher Console',
+    description: 'Create sessions, upload case studies, manage live bidding and review AI architectural recommendations.',
+    tag: 'Host & Judge',
+    color: 'var(--accent-coral)',
   },
   {
     href: '/student',
     icon: Users,
-    title: 'Student',
-    description: 'Join sessions, form teams, bid on cloud services and build winning architectures.',
-    gradient: 'linear-gradient(135deg, #00cec9, #55efc4)',
-    glow: 'rgba(0, 206, 201, 0.3)',
+    title: 'Student Team',
+    description: 'Join sessions, form your squad, strategize bids and assemble winning cloud solutions.',
+    tag: 'Compete & Build',
+    color: 'var(--accent-green)',
   },
   {
     href: '/auction',
     icon: Gavel,
     title: 'Live Auction',
-    description: 'Real-time competitive bidding with countdown timers and strategic Cloud Credit management.',
-    gradient: 'linear-gradient(135deg, #fd79a8, #e84393)',
-    glow: 'rgba(253, 121, 168, 0.3)',
+    description: 'Real-time competitive bidding with countdown timers, dynamic price jumps, and credit strategy.',
+    tag: 'Battle Arena',
+    color: 'var(--accent-gold)',
   },
 ];
 
 const features = [
-  { icon: Cloud, title: '60+ Cloud Services', desc: 'AWS, Azure, GCP services across 10 categories' },
-  { icon: Cpu, title: 'AI-Powered', desc: 'Smart recommendations using Groq & OpenRouter AI' },
-  { icon: Shield, title: 'Real-Time Bidding', desc: '10s countdown with 3s bid-reset auction engine' },
-  { icon: Database, title: 'Firebase Backend', desc: 'Persistent data with Firestore NoSQL database' },
-  { icon: Trophy, title: 'Gamification', desc: 'Scoring, leaderboards, and competitive rankings' },
-  { icon: Globe, title: 'Cloud-Native', desc: 'Deploy to Vercel + Render for global availability' },
+  { icon: Cloud, title: '60+ Cloud Services', desc: 'AWS, Azure, and GCP catalog across 10 architectural categories' },
+  { icon: Cpu, title: 'AI-Powered Analysis', desc: 'Intelligent evaluation of optimal vs distractor services' },
+  { icon: Shield, title: 'Real-Time Engine', desc: 'Low-latency live WebSocket bidding with instant timer sync' },
+  { icon: Database, title: 'Score Matrix', desc: 'Automated evaluation rewarding efficiency and architectural fit' },
+  { icon: Trophy, title: 'Live Leaderboard', desc: 'Podium ranks and performance breakdowns across competing teams' },
+  { icon: Globe, title: 'Multi-Theme Modes', desc: 'Claude Terminal, 8-Bit Arcade, Cyber High-Contrast & Warm Sand' },
 ];
 
 export default function Home() {
-  const heroRef = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll();
-  const heroOpacity = useTransform(scrollYProgress, [0, 0.15], [1, 0]);
-  const heroScale = useTransform(scrollYProgress, [0, 0.15], [1, 0.95]);
   const [stats, setStats] = useState({ services: 0, providers: 0, categories: 0 });
 
-  // Animated counter
   useEffect(() => {
     const targets = { services: 63, providers: 3, categories: 10 };
-    const duration = 2000;
+    const duration = 1200;
     const start = Date.now();
 
     const timer = setInterval(() => {
@@ -80,354 +67,410 @@ export default function Home() {
       });
 
       if (progress >= 1) clearInterval(timer);
-    }, 30);
+    }, 25);
 
     return () => clearInterval(timer);
   }, []);
 
   return (
-    <main className="page-container" style={{ background: 'var(--bg-primary)' }}>
+    <main className="page-container">
       <ParticleBackground />
       <Navbar />
 
-      {/* ==================== HERO ==================== */}
-      <motion.section
-        ref={heroRef}
-        style={{ opacity: heroOpacity, scale: heroScale }}
-        className="content-wrapper"
-      >
-        <div style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          textAlign: 'center',
-          position: 'relative',
-          zIndex: 1,
-          paddingTop: 64,
-        }}>
+      {/* ==================== HERO SECTION ==================== */}
+      <section className="content-wrapper" style={{ position: 'relative', zIndex: 1, paddingTop: 100, paddingBottom: 30 }}>
+        <div
+          style={{
+            minHeight: 'calc(75vh - 60px)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            maxWidth: 820,
+            margin: '0 auto',
+          }}
+        >
+          {/* Tag Pill Box */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 14px',
+              background: 'rgba(234, 122, 118, 0.08)',
+              border: '1px solid var(--accent-coral)',
+              boxShadow: 'var(--card-shadow-sm)',
+              borderRadius: 'var(--card-radius, 6px)',
+              marginBottom: 24,
+              fontSize: '0.8rem',
+              color: 'var(--accent-coral)',
+              fontFamily: 'var(--font-mono)',
+              fontWeight: 700,
+              letterSpacing: '0.5px',
+            }}
           >
-            {/* Badge */}
-            <motion.div
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '8px 20px',
-                borderRadius: 999,
-                background: 'rgba(108, 92, 231, 0.12)',
-                border: '1px solid rgba(108, 92, 231, 0.25)',
-                marginBottom: 32,
-                fontSize: '0.85rem',
-                color: '#a29bfe',
-                fontFamily: 'var(--font-mono)',
-              }}
-            >
-              <Zap size={14} />
-              <span>Gamified Cloud Architecture Platform</span>
-            </motion.div>
-
-            {/* Title */}
-            <motion.h1
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3, duration: 0.8 }}
-              style={{
-                fontSize: 'clamp(2.5rem, 6vw, 4.5rem)',
-                fontWeight: 700,
-                lineHeight: 1.1,
-                fontFamily: 'var(--font-heading)',
-                marginBottom: 20,
-              }}
-            >
-              <span className="gradient-text">CloudBid</span>{' '}
-              <span style={{ color: '#e8e8f0' }}>Arena</span>
-            </motion.h1>
-
-            {/* Subtitle */}
-            <motion.p
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.5, duration: 0.7 }}
-              style={{
-                fontSize: 'clamp(1rem, 2vw, 1.25rem)',
-                color: '#8b8ca7',
-                maxWidth: 600,
-                margin: '0 auto 40px',
-                lineHeight: 1.6,
-              }}
-            >
-              Teams compete to architect the best cloud solutions by bidding on
-              AWS, Azure & GCP services with limited Cloud Credits.
-            </motion.p>
-
-            {/* CTA Buttons */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.7 }}
-              style={{ display: 'flex', gap: 16, justifyContent: 'center', flexWrap: 'wrap' }}
-            >
-              <Link href="/teacher" style={{ textDecoration: 'none' }}>
-                <button className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '1rem', padding: '14px 32px' }}>
-                  Start a Session <ArrowRight size={18} />
-                </button>
-              </Link>
-              <Link href="/student" style={{ textDecoration: 'none' }}>
-                <button className="btn-secondary" style={{ fontSize: '1rem', padding: '14px 32px' }}>
-                  Join as Student
-                </button>
-              </Link>
-            </motion.div>
-
-            {/* Stats */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 1 }}
-              style={{ display: 'flex', gap: 48, justifyContent: 'center', marginTop: 60 }}
-            >
-              {[
-                { value: stats.services, suffix: '+', label: 'Cloud Services' },
-                { value: stats.providers, suffix: '', label: 'Providers' },
-                { value: stats.categories, suffix: '', label: 'Categories' },
-              ].map((s, i) => (
-                <div key={i} style={{ textAlign: 'center' }}>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '2rem', fontWeight: 700, color: '#a29bfe' }}>
-                    {s.value}{s.suffix}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: '#5a5b7a', marginTop: 4 }}>{s.label}</div>
-                </div>
-              ))}
-            </motion.div>
+            <Zap size={14} color="var(--accent-coral)" />
+            <span>Gamified Cloud Architecture Auction</span>
           </motion.div>
 
-          {/* Scroll indicator */}
+          {/* Hero Mascot + Title */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ delay: 0.1, duration: 0.4 }}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: 18, flexWrap: 'wrap' }}
+          >
+            <BrandLogo size="lg" showText={false} />
+            <h1
+              style={{
+                fontSize: 'clamp(2.2rem, 5vw, 3.5rem)',
+                fontWeight: 800,
+                lineHeight: 1.15,
+                fontFamily: 'var(--font-heading)',
+                color: 'var(--text-primary)',
+                letterSpacing: 'var(--brand-letter-spacing, 0px)',
+              }}
+            >
+              CloudBid <span style={{ color: 'var(--accent-coral)' }}>Arena</span>
+            </h1>
+          </motion.div>
+
+          {/* Hero Subtitle */}
+          <motion.p
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2, duration: 0.4 }}
+            style={{
+              fontSize: 'clamp(1rem, 2vw, 1.2rem)',
+              color: 'var(--text-secondary)',
+              lineHeight: 1.6,
+              maxWidth: 680,
+              margin: '0 auto 32px',
+              fontFamily: 'var(--font-body)',
+            }}
+          >
+            Teams compete to architect optimal cloud infrastructures by bidding on
+            AWS, Azure & GCP services with limited Cloud Credits in real-time.
+          </motion.p>
+
+          {/* CTAs */}
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            style={{
+              display: 'flex',
+              gap: 14,
+              justifyContent: 'center',
+              flexWrap: 'wrap',
+              width: '100%',
+              maxWidth: 440,
+            }}
+          >
+            <Link href="/teacher" style={{ textDecoration: 'none', flex: '1 1 180px' }}>
+              <button className="btn-primary" style={{ width: '100%' }}>
+                Start Session <ArrowRight size={16} />
+              </button>
+            </Link>
+            <Link href="/student" style={{ textDecoration: 'none', flex: '1 1 180px' }}>
+              <button className="btn-secondary" style={{ width: '100%' }}>
+                Join as Student
+              </button>
+            </Link>
+          </motion.div>
+
+          {/* Refined Stat Cards */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 1.5 }}
-            style={{ position: 'absolute', bottom: 32, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}
+            transition={{ delay: 0.4 }}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: 14,
+              width: '100%',
+              maxWidth: 580,
+              marginTop: 40,
+            }}
           >
-            <span style={{ fontSize: '0.75rem', color: '#5a5b7a', letterSpacing: 2, textTransform: 'uppercase' }}>Scroll</span>
-            <motion.div
-              animate={{ y: [0, 8, 0] }}
-              transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
-            >
-              <ChevronDown size={20} color="#5a5b7a" />
-            </motion.div>
+            {[
+              { value: stats.services, suffix: '+', label: 'Services', color: 'var(--accent-coral)' },
+              { value: stats.providers, suffix: '', label: 'Providers', color: 'var(--accent-cyan)' },
+              { value: stats.categories, suffix: '', label: 'Categories', color: 'var(--accent-gold)' },
+            ].map((s, i) => (
+              <div
+                key={i}
+                style={{
+                  padding: '14px 10px',
+                  textAlign: 'center',
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-primary)',
+                  borderRadius: 'var(--card-radius, 6px)',
+                  boxShadow: 'var(--card-shadow-sm)',
+                  transition: 'border-color 0.15s ease',
+                }}
+              >
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(1.3rem, 3vw, 1.7rem)', fontWeight: 800, color: s.color }}>
+                  {s.value}{s.suffix}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 2, fontFamily: 'var(--font-mono)' }}>
+                  {s.label}
+                </div>
+              </div>
+            ))}
           </motion.div>
+
+          {/* Interactive Hint */}
+          <div style={{ marginTop: 24, fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+            ✨ Click anywhere on the background to collect bonus Cloud Credits!
+          </div>
         </div>
-      </motion.section>
+      </section>
 
-      {/* ==================== ROLE CARDS ==================== */}
-      <section style={{ position: 'relative', zIndex: 1, padding: '80px 0' }}>
+      {/* ==================== INTERACTIVE DEMO SIMULATOR ==================== */}
+      <section style={{ position: 'relative', zIndex: 1, padding: '20px 0 50px' }}>
+        <div className="content-wrapper" style={{ maxWidth: 860 }}>
+          <DemoAuctionSimulator />
+        </div>
+      </section>
+
+      {/* ==================== ROLE CARDS (CLEAN OUTLINE BOXES) ==================== */}
+      <section style={{ position: 'relative', zIndex: 1, padding: '30px 0 60px' }}>
         <div className="content-wrapper">
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.3 }}
-            variants={stagger}
-            style={{ textAlign: 'center', marginBottom: 48 }}
-          >
-            <motion.h2 variants={fadeInUp} className="section-title gradient-text-primary">
-              Choose Your Role
-            </motion.h2>
-            <motion.p variants={fadeInUp} className="section-subtitle">
-              Whether you&apos;re a teacher creating sessions or a student competing — jump right in.
-            </motion.p>
-          </motion.div>
+          <div style={{ textAlign: 'center', marginBottom: 36 }}>
+            <h2 className="section-title">
+              Choose Your <span style={{ color: 'var(--accent-coral)' }}>Arena Role</span>
+            </h2>
+            <p className="section-subtitle">
+              Whether you are an instructor creating challenge scenarios or a student team competing.
+            </p>
+          </div>
 
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.2 }}
-            variants={stagger}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: 20,
+            }}
           >
             {roles.map((role) => {
               const Icon = role.icon;
               return (
-                <motion.div key={role.href} variants={fadeInUp}>
-                  <Link href={role.href} style={{ textDecoration: 'none' }}>
-                    <div
-                      className="glass-card"
-                      style={{
-                        padding: 32,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 20,
-                        minHeight: 240,
-                      }}
-                    >
+                <Link key={role.href} href={role.href} style={{ textDecoration: 'none' }}>
+                  <div
+                    className="glass-card"
+                    style={{
+                      padding: 24,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 16,
+                      height: '100%',
+                      cursor: 'pointer',
+                      borderRadius: 'var(--card-radius, 6px)',
+                      border: '1px solid var(--border-primary)',
+                      background: 'var(--bg-card)',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      {/* Outline Icon Box matching reference */}
                       <div
                         style={{
-                          width: 56,
-                          height: 56,
-                          borderRadius: 14,
-                          background: role.gradient,
+                          width: 42,
+                          height: 42,
+                          borderRadius: 'var(--card-radius, 6px)',
+                          background: 'rgba(234, 122, 118, 0.08)',
+                          border: `1px solid ${role.color}`,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          boxShadow: `0 8px 24px ${role.glow}`,
                         }}
                       >
-                        <Icon size={26} color="white" />
+                        <Icon size={20} color={role.color} />
                       </div>
-                      <div>
-                        <h3 style={{ fontSize: '1.25rem', fontWeight: 600, color: '#e8e8f0', marginBottom: 8, fontFamily: 'var(--font-heading)' }}>
-                          {role.title}
-                        </h3>
-                        <p style={{ fontSize: '0.9rem', color: '#8b8ca7', lineHeight: 1.6 }}>
-                          {role.description}
-                        </p>
-                      </div>
-                      <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 6, color: '#a29bfe', fontSize: '0.85rem', fontWeight: 500 }}>
-                        Get Started <ArrowRight size={14} />
-                      </div>
+                      
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          fontFamily: 'var(--font-mono)',
+                          color: 'var(--text-muted)',
+                          border: '1px solid var(--border-primary)',
+                          padding: '3px 8px',
+                          borderRadius: 'var(--card-radius, 4px)',
+                        }}
+                      >
+                        {role.tag}
+                      </span>
                     </div>
-                  </Link>
-                </motion.div>
+
+                    <div>
+                      <h3
+                        style={{
+                          fontSize: '1.15rem',
+                          fontWeight: 700,
+                          color: 'var(--text-primary)',
+                          fontFamily: 'var(--font-heading)',
+                          marginBottom: 8,
+                        }}
+                      >
+                        {role.title}
+                      </h3>
+                      <p
+                        style={{
+                          fontSize: '0.9rem',
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.5,
+                          fontFamily: 'var(--font-body)',
+                        }}
+                      >
+                        {role.description}
+                      </p>
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: 'auto',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        color: 'var(--accent-coral)',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      Enter Portal <ArrowRight size={14} />
+                    </div>
+                  </div>
+                </Link>
               );
             })}
-          </motion.div>
+          </div>
         </div>
       </section>
 
-      {/* ==================== FEATURES ==================== */}
-      <section style={{ position: 'relative', zIndex: 1, padding: '80px 0' }}>
+      {/* ==================== FEATURES GRID ==================== */}
+      <section style={{ position: 'relative', zIndex: 1, padding: '30px 0 60px' }}>
         <div className="content-wrapper">
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.3 }}
-            variants={stagger}
-            style={{ textAlign: 'center', marginBottom: 48 }}
-          >
-            <motion.h2 variants={fadeInUp} className="section-title">
-              Built for <span className="gradient-text">Real Learning</span>
-            </motion.h2>
-            <motion.p variants={fadeInUp} className="section-subtitle">
-              Everything you need for an immersive cloud architecture competition.
-            </motion.p>
-          </motion.div>
+          <div style={{ textAlign: 'center', marginBottom: 36 }}>
+            <h2 className="section-title">
+              Built for <span style={{ color: 'var(--accent-green)' }}>Architecture Mastery</span>
+            </h2>
+            <p className="section-subtitle">
+              Designed for high-engagement competitive learning and hands-on cloud decision making.
+            </p>
+          </div>
 
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={stagger}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+              gap: 16,
+            }}
           >
             {features.map((feat, i) => {
               const Icon = feat.icon;
               return (
-                <motion.div key={i} variants={fadeInUp}>
-                  <div className="glass-card" style={{ padding: 24, display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-                    <div style={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: 12,
-                      background: 'rgba(108, 92, 231, 0.12)',
-                      border: '1px solid rgba(108, 92, 231, 0.2)',
+                <div key={i} className="theme-card" style={{ padding: 20, display: 'flex', gap: 14, alignItems: 'flex-start', borderRadius: 'var(--card-radius, 6px)' }}>
+                  <div
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 'var(--card-radius, 6px)',
+                      background: 'rgba(234, 122, 118, 0.08)',
+                      border: '1px solid var(--border-primary)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       flexShrink: 0,
-                    }}>
-                      <Icon size={20} color="#a29bfe" />
-                    </div>
-                    <div>
-                      <h3 style={{ fontSize: '1rem', fontWeight: 600, color: '#e8e8f0', marginBottom: 4, fontFamily: 'var(--font-heading)' }}>
-                        {feat.title}
-                      </h3>
-                      <p style={{ fontSize: '0.85rem', color: '#8b8ca7', lineHeight: 1.5 }}>
-                        {feat.desc}
-                      </p>
-                    </div>
+                    }}
+                  >
+                    <Icon size={18} color="var(--accent-coral)" />
                   </div>
-                </motion.div>
+                  <div>
+                    <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4, fontFamily: 'var(--font-heading)' }}>
+                      {feat.title}
+                    </h3>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4, fontFamily: 'var(--font-body)' }}>
+                      {feat.desc}
+                    </p>
+                  </div>
+                </div>
               );
             })}
-          </motion.div>
+          </div>
         </div>
       </section>
 
       {/* ==================== HOW IT WORKS ==================== */}
-      <section style={{ position: 'relative', zIndex: 1, padding: '80px 0 120px' }}>
+      <section style={{ position: 'relative', zIndex: 1, padding: '30px 0 90px' }}>
         <div className="content-wrapper">
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.3 }}
-            variants={stagger}
-            style={{ textAlign: 'center', marginBottom: 60 }}
-          >
-            <motion.h2 variants={fadeInUp} className="section-title">
-              How <span className="gradient-text">It Works</span>
-            </motion.h2>
-          </motion.div>
+          <div style={{ textAlign: 'center', marginBottom: 36 }}>
+            <h2 className="section-title">
+              How the <span style={{ color: 'var(--accent-gold)' }}>Auction Works</span>
+            </h2>
+          </div>
 
-          <motion.div
-            initial="initial"
-            whileInView="animate"
-            viewport={{ once: true, amount: 0.1 }}
-            variants={stagger}
-            style={{ display: 'flex', flexDirection: 'column', gap: 24, maxWidth: 800, margin: '0 auto' }}
-          >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 760, margin: '0 auto' }}>
             {[
-              { step: '01', title: 'Teacher Creates a Session', desc: 'Set a session code, upload a case study, and let AI suggest the ideal architecture.' },
-              { step: '02', title: 'Students Join & Form Teams', desc: 'Enter the session code, create a team, and receive starting Cloud Credits (CC).' },
-              { step: '03', title: 'Live Auction Begins', desc: 'Cloud services go up for auction one-by-one. Teams bid with CC using a 10s/3s timer.' },
-              { step: '04', title: 'Build Your Architecture', desc: 'Won services are added to your stack. Choose wisely to cover the case study requirements.' },
-              { step: '05', title: 'Scores & Leaderboard', desc: 'AI evaluates each team\'s architecture. Coverage, correctness, efficiency — the best team wins!' },
+              { step: '01', title: 'Teacher Configures Session', desc: 'Create session code, upload case study scenario, and let AI analyze requirement tiers.' },
+              { step: '02', title: 'Students Form Teams', desc: 'Enter session code, name your team, and receive starting Cloud Credits budget.' },
+              { step: '03', title: 'Live Competitive Bidding', desc: 'Cloud services go to auction one-by-one with dynamic timer and live bid increments.' },
+              { step: '04', title: 'Architecture Assembly', desc: 'Won services are assigned to your stack. Steer clear of distractors and traps.' },
+              { step: '05', title: 'Score Matrix & Leaderboard', desc: 'AI scores architectural fit, component coverage, and credit efficiency.' },
             ].map((item, i) => (
-              <motion.div
+              <div
                 key={i}
-                variants={fadeInUp}
-                className="glass-card"
-                style={{ padding: '24px 32px', display: 'flex', gap: 24, alignItems: 'center' }}
+                className="theme-card"
+                style={{
+                  padding: '16px 20px',
+                  display: 'flex',
+                  gap: 16,
+                  alignItems: 'center',
+                  borderRadius: 'var(--card-radius, 6px)',
+                }}
               >
-                <div style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '2rem',
-                  fontWeight: 700,
-                  color: 'rgba(108, 92, 231, 0.3)',
-                  minWidth: 60,
-                }}>
+                <div
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '1.2rem',
+                    fontWeight: 800,
+                    color: 'var(--accent-coral)',
+                    minWidth: 40,
+                    textAlign: 'center',
+                  }}
+                >
                   {item.step}
                 </div>
-                <div>
-                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: '#e8e8f0', marginBottom: 4, fontFamily: 'var(--font-heading)' }}>
+                <div style={{ borderLeft: '1px solid var(--border-primary)', paddingLeft: 16 }}>
+                  <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4, fontFamily: 'var(--font-heading)' }}>
                     {item.title}
                   </h3>
-                  <p style={{ fontSize: '0.9rem', color: '#8b8ca7', lineHeight: 1.5 }}>{item.desc}</p>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.4, fontFamily: 'var(--font-body)' }}>
+                    {item.desc}
+                  </p>
                 </div>
-              </motion.div>
+              </div>
             ))}
-          </motion.div>
+          </div>
         </div>
       </section>
 
       {/* ==================== FOOTER ==================== */}
-      <footer style={{
-        position: 'relative',
-        zIndex: 1,
-        borderTop: '1px solid rgba(255,255,255,0.06)',
-        padding: '24px 0',
-        textAlign: 'center',
-      }}>
-        <p style={{ fontSize: '0.8rem', color: '#5a5b7a' }}>
-          © {new Date().getFullYear()} CloudBid Arena · Gamified Cloud Architecture Platform
+      <footer
+        style={{
+          borderTop: '1px solid var(--border-primary)',
+          padding: '24px 0',
+          textAlign: 'center',
+          background: 'var(--bg-secondary)',
+        }}
+      >
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+          CloudBid Arena · Built with Next.js, WebSockets & Groq/OpenRouter AI
         </p>
       </footer>
     </main>

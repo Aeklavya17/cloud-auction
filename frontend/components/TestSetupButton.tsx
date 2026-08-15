@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import toast from 'react-hot-toast';
+import { Zap } from 'lucide-react';
 
 export default function TestSetupButton() {
   const [loading, setLoading] = useState(false);
@@ -35,20 +36,25 @@ export default function TestSetupButton() {
       disabled={loading}
       style={{
         padding: '6px 12px',
-        borderRadius: '8px',
-        background: 'linear-gradient(135deg, rgba(108, 92, 231, 0.2), rgba(0, 206, 201, 0.2))',
-        border: '1px solid rgba(255, 255, 255, 0.1)',
-        color: '#e8e8f0',
+        background: 'var(--bg-secondary)',
+        border: '1px solid var(--accent-gold, #f4a261)',
+        boxShadow: 'var(--card-shadow-sm)',
+        borderRadius: 'var(--card-radius, 4px)',
+        color: 'var(--accent-gold, #f4a261)',
         fontSize: '0.8rem',
         fontWeight: 600,
-        fontFamily: 'var(--font-heading)',
+        fontFamily: 'var(--font-mono)',
         cursor: loading ? 'not-allowed' : 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.15s ease',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        minHeight: 36,
       }}
-      onMouseOver={(e) => (e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.3)')}
-      onMouseOut={(e) => (e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)')}
+      title="Create instant test session with loaded case study"
     >
-      ⚡ <span className="nav-label">{loading ? 'Setting up...' : 'Quick Test Setup'}</span>
+      <Zap size={14} color="var(--accent-gold, #f4a261)" />
+      <span>{loading ? 'Setting up...' : 'Quick Test'}</span>
     </button>
   );
 }

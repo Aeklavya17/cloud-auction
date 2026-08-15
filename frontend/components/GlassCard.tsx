@@ -11,14 +11,21 @@ interface GlassCardProps {
   onClick?: () => void;
 }
 
-export default function GlassCard({ children, className = '', hoverable = true, glowColor, style, onClick }: GlassCardProps) {
+export default function GlassCard({
+  children,
+  className = '',
+  hoverable = true,
+  glowColor,
+  style,
+  onClick,
+}: GlassCardProps) {
   return (
     <div
-      className={hoverable ? 'glass-card' : 'glass-card-static'}
+      className={`${hoverable ? 'glass-card' : 'glass-card-static'} ${className}`}
       style={{
         padding: '24px',
         ...(glowColor && {
-          boxShadow: `0 0 30px ${glowColor}20, 0 8px 32px rgba(0,0,0,0.3)`,
+          borderColor: glowColor,
         }),
         ...style,
       }}

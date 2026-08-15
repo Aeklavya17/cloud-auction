@@ -1,21 +1,37 @@
 import './globals.css';
-import { Space_Grotesk, JetBrains_Mono } from 'next/font/google';
+import { JetBrains_Mono, Press_Start_2P, Space_Grotesk } from 'next/font/google';
 import { Toaster } from 'react-hot-toast';
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ['latin'],
-  variable: '--font-space',
-});
+import { ThemeProvider } from '@/context/ThemeContext';
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-jetbrains',
+  display: 'swap',
+});
+
+const pressStart2P = Press_Start_2P({
+  weight: '400',
+  subsets: ['latin'],
+  variable: '--font-press',
+  display: 'swap',
+});
+
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  variable: '--font-space',
+  display: 'swap',
 });
 
 export const metadata = {
-  title: 'CloudBid Arena — Gamified Cloud Auction Platform',
-  description: 'A competitive gamified auction platform where teams bid on cloud services using Cloud Credits to build the best architecture.',
-  keywords: ['cloud', 'auction', 'gamification', 'AWS', 'Azure', 'GCP', 'education'],
+  title: 'CloudBid Arena — Gamified Cloud Architecture Auction',
+  description: 'A competitive architecture bidding platform where teams bid on cloud services using Cloud Credits to design resilient architectures.',
+  keywords: ['cloud', 'auction', 'AWS', 'Azure', 'GCP', 'gamification', 'architecture'],
+};
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({
@@ -24,21 +40,30 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${spaceGrotesk.variable} ${jetbrainsMono.variable}`} data-scroll-behavior="smooth">
+    <html
+      lang="en"
+      className={`${jetbrainsMono.variable} ${pressStart2P.variable} ${spaceGrotesk.variable}`}
+      data-theme="claude"
+      suppressHydrationWarning
+    >
       <body>
-        {children}
-        <Toaster
-          position="bottom-right"
-          toastOptions={{
-            style: {
-              background: 'rgba(26, 27, 46, 0.95)',
-              color: '#e8e8f0',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              backdropFilter: 'blur(20px)',
-              fontFamily: 'Space Grotesk, sans-serif',
-            },
-          }}
-        />
+        <ThemeProvider>
+          {children}
+          <Toaster
+            position="bottom-right"
+            toastOptions={{
+              style: {
+                background: 'var(--bg-card)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-primary)',
+                boxShadow: 'var(--card-shadow-lg)',
+                borderRadius: 'var(--card-radius)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.85rem',
+              },
+            }}
+          />
+        </ThemeProvider>
       </body>
     </html>
   );

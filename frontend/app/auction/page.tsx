@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Gavel, Zap, TrendingUp, Clock, Volume2, VolumeX, Crown, AlertTriangle, FileText } from 'lucide-react';
+import { Gavel, Zap, TrendingUp, Volume2, VolumeX, Crown, AlertTriangle, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import GlassCard from '@/components/GlassCard';
 import AuctionTimer from '@/components/AuctionTimer';
@@ -11,6 +11,8 @@ import { api } from '@/lib/api';
 import { getSocket, initSocket, disconnectSocket, placeBid as emitBid, startAuction as emitStart } from '@/lib/socket';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
+
+import { sounds } from '@/lib/audio';
 
 interface BidEntry {
   teamName: string;
@@ -48,7 +50,6 @@ export default function AuctionPage() {
   const hasAutoConnected = useRef(false);
 
   const connectToSession = useCallback((overrideCode?: string | any, overrideTId?: string | any, overrideTName?: string | any) => {
-    // React events pass the event object, so ensure we check if it's a string
     const finalCode = typeof overrideCode === 'string' ? overrideCode : joinSessionCode;
     const finalTId = typeof overrideTId === 'string' ? overrideTId : joinTeamId;
     const finalTName = typeof overrideTName === 'string' ? overrideTName : joinTeamName;
@@ -64,19 +65,21 @@ export default function AuctionPage() {
 
     socket.on('joinedSession', () => {
       setIsConnected(true);
-      toast.success('Connected to auction!');
+      toast.success('Connected to auction arena!');
     });
 
     socket.on('auctionStarted', (data: any) => {
       setActiveItem(data.item);
       setTimerTotal(data.timerDuration);
       setTimerRemaining(data.timerDuration);
+      sounds.playBid();
       toast('🎯 Auction started!', { icon: '🔔' });
     });
 
     socket.on('bidPlaced', (data: BidEntry) => {
       setBidFeed(prev => [data, ...prev].slice(0, 20));
-      if (data.teamName !== joinTeamName) {
+      sounds.playBid();
+      if (data.teamName !== finalTName) {
         toast(`${data.teamName} bid ${data.amount} CC`, { icon: '💰' });
       }
     });
@@ -90,20 +93,21 @@ export default function AuctionPage() {
       setTimerRemaining(data.remaining);
       setTimerTotal(data.total);
       setIsUrgent(data.isUrgent);
+      if (data.isUrgent || data.remaining <= 3000) {
+        sounds.playTick(true);
+      }
     });
 
     socket.on('saleInitiated', (data: any) => {
       setTimerTotal(data.timerDuration);
       setTimerRemaining(data.timerDuration);
+      sounds.vibrateFinalCall();
+      sounds.playTick(true);
       toast('Final call!', { icon: '⏳' });
     });
 
-    socket.on('timerReset', () => {
-      // no longer used, but keep for fallback
-      setTimerTotal(3000);
-    });
-
     socket.on('itemSold', (data: any) => {
+      sounds.playVictory();
       toast.success(`${data.serviceName} SOLD to ${data.teamName} for ${data.pricePaid} CC! 🎉`);
       setActiveItem(null);
       setTimerRemaining(0);
@@ -111,6 +115,7 @@ export default function AuctionPage() {
     });
 
     socket.on('itemUnsold', (data: any) => {
+      sounds.playBid();
       toast(`${data.serviceName} went unsold`, { icon: '⏭️' });
       setActiveItem(null);
       setTimerRemaining(0);
@@ -127,18 +132,18 @@ export default function AuctionPage() {
       toast.error(data.message);
     });
 
-    socket.on('auctionEnded', (data: any) => {
+    socket.on('auctionEnded', () => {
+      sounds.playVictory();
       toast.success('Auction has ended!');
-      if (!finalTId) { // isTeacher
+      if (!finalTId) {
         router.push('/leaderboard?session=' + finalCode);
       } else {
         router.push('/results?session=' + finalCode + '&teamId=' + finalTId);
       }
     });
 
-    // Load auction items and case study
     loadItems(finalCode);
-  }, [joinSessionCode, joinTeamId, joinTeamName]);
+  }, [joinSessionCode, joinTeamId, joinTeamName, router]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && !hasAutoConnected.current) {
@@ -156,7 +161,6 @@ export default function AuctionPage() {
         setJoinTeamName(teamNameParam);
         if (ccParam) setCurrentCC(Number(ccParam));
         
-        // Let react update state, but connect immediately using the params
         connectToSession(sessionParam, teamIdParam, teamNameParam);
       }
     }
@@ -176,7 +180,7 @@ export default function AuctionPage() {
           }
         }
       }
-    } catch (e) {
+    } catch {
       console.log('No items yet');
     }
   };
@@ -190,12 +194,9 @@ export default function AuctionPage() {
 
   const handleBid = () => {
     if (!activeItem || !teamId) return;
-    
     const currentPrice = activeItem.currentPrice || activeItem.basePrice || 0;
     const amount = getNextBidAmount(currentPrice);
-    
-    if (amount > currentCC) return toast.error('Insufficient CC');
-
+    if (amount > currentCC) return toast.error('Insufficient CC balance');
     emitBid({ sessionCode, auctionItemId: activeItem.id, teamId, teamName, amount });
   };
 
@@ -205,25 +206,19 @@ export default function AuctionPage() {
 
   const handleInitiateSale = (itemId: string) => {
     const socket = getSocket();
-    if (socket) {
-      socket.emit('initiateSale', { sessionCode, auctionItemId: itemId });
-    }
+    if (socket) socket.emit('initiateSale', { sessionCode, auctionItemId: itemId });
   };
 
   const handleMarkUnsold = (itemId: string) => {
     const socket = getSocket();
-    if (socket) {
-      socket.emit('markUnsold', { sessionCode, auctionItemId: itemId });
-    }
+    if (socket) socket.emit('markUnsold', { sessionCode, auctionItemId: itemId });
   };
 
   const handleEndAuction = async () => {
     const session = await api.getSession(sessionCode);
     if (session?.id) {
       const socket = getSocket();
-      if (socket) {
-        socket.emit('endAuction', { sessionCode, sessionId: session.id });
-      }
+      if (socket) socket.emit('endAuction', { sessionCode, sessionId: session.id });
     }
   };
 
@@ -236,39 +231,63 @@ export default function AuctionPage() {
     return (
       <main className="page-container">
         <Navbar />
-        <div className="content-wrapper" style={{ paddingTop: 96, paddingBottom: 80 }}>
-          <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 480, margin: '0 auto' }}>
-            <div style={{ textAlign: 'center', marginBottom: 40 }}>
+        <div className="content-wrapper" style={{ paddingTop: 100, paddingBottom: 80 }}>
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 460, margin: '0 auto' }}>
+            <div style={{ textAlign: 'center', marginBottom: 32 }}>
               <div style={{
-                width: 64, height: 64, borderRadius: 16, margin: '0 auto 16px',
-                background: 'linear-gradient(135deg, #fd79a8, #e84393)',
+                width: 56, height: 56, margin: '0 auto 16px',
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--accent-coral)',
+                borderRadius: 'var(--card-radius, 4px)',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
-                boxShadow: '0 8px 32px rgba(253, 121, 168, 0.3)',
+                boxShadow: 'var(--card-shadow)',
               }}>
-                <Gavel size={32} color="white" />
+                <Gavel size={28} color="var(--accent-coral)" />
               </div>
-              <h1 style={{ fontSize: '2rem', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
-                <span className="gradient-text">Live Auction</span> Arena
+              <h1 className="section-title">
+                Live Auction <span style={{ color: 'var(--accent-coral)' }}>Arena</span>
               </h1>
-              <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>Connect to a session to start bidding</p>
+              <p className="section-subtitle" style={{ marginBottom: 0 }}>
+                Enter your session code to connect to the bidding floor.
+              </p>
             </div>
 
             <GlassCard>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
                   <label className="input-label">Session Code</label>
-                  <input className="input-glass" placeholder="CLOUD2026" value={joinSessionCode} onChange={e => setJoinSessionCode(e.target.value.toUpperCase())} style={{ fontFamily: 'var(--font-mono)', textAlign: 'center', letterSpacing: 3 }} />
+                  <input
+                    className="input-glass"
+                    placeholder="e.g. CLOUD2026"
+                    value={joinSessionCode}
+                    onChange={e => setJoinSessionCode(e.target.value.toUpperCase())}
+                    style={{ textAlign: 'center', letterSpacing: 2, fontWeight: 700 }}
+                  />
                 </div>
                 <div>
-                  <label className="input-label">Team ID (leave empty if teacher)</label>
-                  <input className="input-glass" placeholder="Your team ID" value={joinTeamId} onChange={e => setJoinTeamId(e.target.value)} />
+                  <label className="input-label">Team ID</label>
+                  <input
+                    className="input-glass"
+                    placeholder="e.g. TM-101"
+                    value={joinTeamId}
+                    onChange={e => setJoinTeamId(e.target.value)}
+                  />
                 </div>
                 <div>
                   <label className="input-label">Team Name</label>
-                  <input className="input-glass" placeholder="Your team name" value={joinTeamName} onChange={e => setJoinTeamName(e.target.value)} />
+                  <input
+                    className="input-glass"
+                    placeholder="e.g. Cloud Architects"
+                    value={joinTeamName}
+                    onChange={e => setJoinTeamName(e.target.value)}
+                  />
                 </div>
-                <button onClick={connectToSession} className="btn-primary" style={{ width: '100%', padding: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                  <Zap size={18} /> Enter Arena
+                <button
+                  onClick={() => connectToSession()}
+                  className="btn-primary"
+                  style={{ width: '100%', marginTop: 8 }}
+                >
+                  <Zap size={16} /> Enter Arena
                 </button>
               </div>
             </GlassCard>
@@ -278,189 +297,304 @@ export default function AuctionPage() {
     );
   }
 
-  // Connected — full auction view
+  // Connected — Full Arena View
   return (
     <main className="page-container">
       <Navbar />
-      <div style={{ paddingTop: 72, minHeight: '100vh' }}>
-        {/* Top Bar — Team Info */}
-        <div style={{
-          background: 'rgba(10, 11, 20, 0.9)', backdropFilter: 'blur(20px)',
-          borderBottom: '1px solid rgba(255,255,255,0.06)', padding: '12px 24px',
-        }}>
-          <div style={{ maxWidth: 1400, margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+      <div style={{ paddingTop: 60, minHeight: '100vh' }}>
+        
+        {/* Top Info Bar */}
+        <div
+          style={{
+            background: 'var(--bg-secondary)',
+            borderBottom: '1px solid var(--border-primary)',
+            padding: '10px 16px',
+            position: 'sticky',
+            top: 60,
+            zIndex: 30,
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1360,
+              margin: '0 auto',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
               <div>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Session</span>
-                <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: '#e8e8f0' }}>{sessionCode}</div>
+                <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>Session</span>
+                <div style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>{sessionCode}</div>
               </div>
               {teamName && (
                 <div>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Team</span>
-                  <div style={{ fontWeight: 600, color: '#e8e8f0' }}>{teamName}</div>
+                  <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>Team</span>
+                  <div style={{ fontWeight: 700, color: 'var(--accent-coral)', fontSize: '0.95rem' }}>{teamName}</div>
                 </div>
               )}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               {teamId && (
-                <div style={{ textAlign: 'right' }}>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Cloud Credits</span>
-                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.3rem', fontWeight: 700, color: '#00cec9' }}>
-                    <Zap size={16} style={{ display: 'inline', verticalAlign: 'middle' }} /> {currentCC} CC
-                  </div>
+                <div
+                  style={{
+                    background: 'var(--bg-card)',
+                    border: '1px solid var(--accent-coral)',
+                    borderRadius: 'var(--card-radius, 4px)',
+                    padding: '4px 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Zap size={15} color="var(--accent-coral)" />
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
+                    {currentCC} <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>CC</span>
+                  </span>
                 </div>
               )}
-              <button onClick={() => setSoundEnabled(!soundEnabled)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
-                {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+              
+              <button
+                onClick={() => setSoundEnabled(!soundEnabled)}
+                style={{
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-primary)',
+                  borderRadius: 'var(--card-radius, 4px)',
+                  padding: 6,
+                  cursor: 'pointer',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+                title={soundEnabled ? 'Mute' : 'Unmute'}
+              >
+                {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
               </button>
             </div>
           </div>
         </div>
 
+        {/* Case Study Collapsible Card */}
         {caseStudy && (
-          <div style={{ maxWidth: 1400, margin: '0 auto', padding: '0 24px 24px' }}>
-            <GlassCard hoverable={false} style={{ padding: '16px 24px' }}>
-              <div 
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-                onClick={() => setIsCaseStudyExpanded(!isCaseStudyExpanded)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(253, 121, 168, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <FileText size={18} color="#fd79a8" />
-                  </div>
+          <div style={{ maxWidth: 1360, margin: '14px auto 0', padding: '0 16px' }}>
+            <div
+              className="theme-card"
+              style={{
+                padding: '12px 18px',
+                cursor: 'pointer',
+              }}
+              onClick={() => setIsCaseStudyExpanded(!isCaseStudyExpanded)}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <FileText size={18} color="var(--accent-coral)" />
                   <div>
-                    <h3 style={{ margin: 0, fontSize: '1.1rem', fontFamily: 'var(--font-heading)' }}>{caseStudy.title}</h3>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Click to {isCaseStudyExpanded ? 'collapse' : 'expand'} case study details</div>
+                    <h3 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
+                      {caseStudy.title}
+                    </h3>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                      Click to {isCaseStudyExpanded ? 'collapse' : 'view'} case study details
+                    </div>
                   </div>
                 </div>
+                {isCaseStudyExpanded ? <ChevronUp size={18} color="var(--text-muted)" /> : <ChevronDown size={18} color="var(--text-muted)" />}
               </div>
+
               <AnimatePresence>
                 {isCaseStudyExpanded && (
-                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} style={{ overflow: 'hidden' }}>
-                    <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid rgba(255,255,255,0.05)', color: 'var(--text-secondary)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    style={{ overflow: 'hidden' }}
+                  >
+                    <div
+                      style={{
+                        marginTop: 14,
+                        paddingTop: 14,
+                        borderTop: '1px solid var(--border-primary)',
+                        color: 'var(--text-secondary)',
+                        lineHeight: 1.6,
+                        fontSize: '0.9rem',
+                        whiteSpace: 'pre-wrap',
+                        fontFamily: 'var(--font-body)',
+                      }}
+                    >
                       {caseStudy.rawText}
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </GlassCard>
+            </div>
           </div>
         )}
 
-        {/* Main Content */}
-        <div style={{ maxWidth: 1400, margin: '0 auto', padding: '24px', display: 'grid', gridTemplateColumns: '1fr 360px', gap: 24, minHeight: 'calc(100vh - 140px)' }}>
-          {/* Left — Active Auction + Items */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            {/* Active Auction */}
+        {/* Main Grid: Left Bidding Floor + Right Battle Log */}
+        <div
+          style={{
+            maxWidth: 1360,
+            margin: '0 auto',
+            padding: '16px',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gap: 20,
+          }}
+        >
+          {/* Left Column — Active Item & Catalog */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20, gridColumn: 'span 2 / span 2' }} className="lg:grid-cols-2">
+            
+            {/* Active Auction Card */}
             {activeItem && (
-              <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}>
-                <GlassCard glowColor="rgba(253, 121, 168, 0.2)" hoverable={false} style={{ padding: 0, overflow: 'hidden' }}>
-                  {/* Urgency bar */}
+              <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }}>
+                <div
+                  className="theme-card"
+                  style={{
+                    padding: 0,
+                    overflow: 'hidden',
+                    borderColor: 'var(--accent-coral)',
+                    boxShadow: 'var(--card-shadow-lg)',
+                  }}
+                >
+                  {/* Urgency Alert Bar */}
                   {isUrgent && (
-                    <div style={{ background: 'rgba(255, 107, 107, 0.15)', padding: '8px 24px', display: 'flex', alignItems: 'center', gap: 8, animation: 'urgentPulse 1s infinite' }}>
-                      <AlertTriangle size={16} color="#ff6b6b" />
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#ff6b6b' }}>GOING, GOING...</span>
+                    <div
+                      style={{
+                        background: 'rgba(229, 115, 115, 0.15)',
+                        borderBottom: '1px solid var(--accent-red)',
+                        padding: '8px 20px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <AlertTriangle size={16} color="var(--accent-red)" />
+                      <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--accent-red)', fontFamily: 'var(--font-mono)', letterSpacing: 1 }}>
+                        GOING, GOING... LAST CALL!
+                      </span>
                     </div>
                   )}
 
-                  <div style={{ padding: '24px', display: 'flex', gap: 32, alignItems: 'center' }}>
-                    {/* Timer */}
-                    <div style={{ flexShrink: 0 }}>
-                      <AuctionTimer remaining={timerRemaining} total={timerTotal} isUrgent={isUrgent} size={140} />
-                    </div>
+                  <div
+                    style={{
+                      padding: 20,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 24,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    {/* Timer Ring */}
+                    <AuctionTimer remaining={timerRemaining} total={timerTotal} isUrgent={isUrgent} size={110} />
 
-                    {/* Item Info */}
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                        <span className={`provider-${activeItem.serviceProvider?.toLowerCase()}`} style={{ padding: '4px 10px', borderRadius: 999, fontSize: '0.7rem', fontWeight: 600 }}>
+                    {/* Active Item Details */}
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+                        <span className={`provider-tag provider-${activeItem.serviceProvider?.toLowerCase()}`}>
                           {activeItem.serviceProvider}
                         </span>
-                        <span className="badge-category">{activeItem.serviceCategory}</span>
+                        <span className="badge-category">
+                          {activeItem.serviceCategory}
+                        </span>
                         {isTeacher && activeItem.isOptimal !== undefined && (
                           <span
                             style={{
-                              padding: '4px 10px',
-                              borderRadius: 999,
+                              padding: '2px 8px',
                               fontSize: '0.7rem',
                               fontWeight: 700,
-                              background: activeItem.isOptimal ? 'rgba(0, 206, 201, 0.15)' : 'rgba(255, 107, 107, 0.15)',
-                              color: activeItem.isOptimal ? '#00cec9' : '#ff6b6b',
-                              border: `1px solid ${activeItem.isOptimal ? 'rgba(0, 206, 201, 0.3)' : 'rgba(255, 107, 107, 0.3)'}`,
+                              background: activeItem.isOptimal ? 'rgba(129, 199, 132, 0.15)' : 'rgba(229, 115, 115, 0.15)',
+                              color: activeItem.isOptimal ? 'var(--accent-green)' : 'var(--accent-red)',
+                              border: `1px solid ${activeItem.isOptimal ? 'var(--accent-green)' : 'var(--accent-red)'}`,
+                              borderRadius: 'var(--card-radius, 4px)',
                               fontFamily: 'var(--font-mono)',
-                              marginLeft: 'auto'
+                              marginLeft: 'auto',
                             }}
                           >
-                            {activeItem.isOptimal ? '★ OPTIMAL' : '⚠️ DISTRACTOR'}
+                            {activeItem.isOptimal ? '★ OPTIMAL' : '⚠ DISTRACTOR'}
                           </span>
                         )}
                       </div>
-                      <h2 style={{ fontSize: '1.4rem', fontWeight: 700, fontFamily: 'var(--font-heading)', marginBottom: 6 }}>
+
+                      <h2
+                        style={{
+                          fontSize: '1.25rem',
+                          fontWeight: 800,
+                          fontFamily: 'var(--font-heading)',
+                          color: 'var(--text-primary)',
+                          marginBottom: 4,
+                        }}
+                      >
                         {activeItem.serviceName}
                       </h2>
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
+                      <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 14, lineHeight: 1.4 }}>
                         {activeItem.serviceDescription}
                       </p>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
+                      {/* Current Bid & Leading info */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
                         <div>
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Current Bid</span>
-                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '2rem', fontWeight: 700, color: '#fdcb6e' }}>
-                            {activeItem.currentPrice} CC
+                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>Current Bid</span>
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: '1.6rem', fontWeight: 800, color: 'var(--accent-gold)' }}>
+                            {activeItem.currentPrice} <span style={{ fontSize: '0.85rem' }}>CC</span>
                           </div>
                         </div>
                         {activeItem.leadingTeamName && (
                           <div>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Leading</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#00b894', fontWeight: 600 }}>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontFamily: 'var(--font-mono)' }}>Leading</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-green)', fontWeight: 700, fontSize: '1rem', fontFamily: 'var(--font-mono)' }}>
                               <Crown size={16} /> {activeItem.leadingTeamName}
                             </div>
                           </div>
                         )}
                       </div>
-                      {/* Student bid controls */}
-                        {teamId && (
-                          <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                            {activeItem.leadingTeamId === teamId ? (
-                              <button disabled className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '16px', fontSize: '1.1rem', opacity: 0.7, cursor: 'not-allowed', background: '#2d3436' }}>
-                                <Crown size={20} color="#fdcb6e" /> You are the highest bidder
-                              </button>
-                            ) : (
-                              <button onClick={handleBid} className="btn-primary" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '16px', fontSize: '1.1rem' }}>
-                                <Gavel size={20} /> Place Next Bid: {getNextBidAmount(activeItem.currentPrice || activeItem.basePrice || 0)} CC
-                              </button>
-                            )}
-                            <div style={{ textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              (Next bid increment is automatically calculated)
-                            </div>
-                          </div>
-                        )}
 
-                        {/* Teacher controls for active item */}
-                        {isTeacher && (
-                          <div style={{ marginTop: 24, display: 'flex', gap: 12 }}>
-                            <button onClick={() => handleInitiateSale(activeItem.id)} className="btn-primary" style={{ flex: 1, padding: '12px', background: '#e1b12c' }}>
-                              Final Call (Sell)
+                      {/* Bid Actions */}
+                      {teamId && (
+                        <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {activeItem.leadingTeamId === teamId ? (
+                            <button disabled className="btn-secondary" style={{ width: '100%', opacity: 0.8, cursor: 'not-allowed' }}>
+                              <Crown size={16} color="var(--accent-gold)" /> You are the highest bidder
                             </button>
-                            <button onClick={() => handleMarkUnsold(activeItem.id)} className="btn-secondary" style={{ flex: 1, padding: '12px', background: 'rgba(255,107,107,0.1)' }}>
-                              Skip / Unsold
+                          ) : (
+                            <button onClick={handleBid} className="btn-primary" style={{ width: '100%' }}>
+                              <Gavel size={16} /> Place Next Bid: {getNextBidAmount(activeItem.currentPrice || activeItem.basePrice || 0)} CC
                             </button>
-                          </div>
-                        )}
-                      </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Teacher Actions */}
+                      {isTeacher && (
+                        <div style={{ marginTop: 18, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                          <button onClick={() => handleInitiateSale(activeItem.id)} className="btn-primary" style={{ flex: 1, minWidth: 120 }}>
+                            Final Call (Sell)
+                          </button>
+                          <button onClick={() => handleMarkUnsold(activeItem.id)} className="btn-danger" style={{ flex: 1, minWidth: 120 }}>
+                            Skip / Unsold
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </GlassCard>
+                </div>
               </motion.div>
             )}
 
-            {/* Item List */}
+            {/* Catalog Items Section */}
             <div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: 12, fontFamily: 'var(--font-heading)', color: 'var(--text-secondary)' }}>
-                Auction Items ({auctionItems.length})
-              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 className="section-title" style={{ fontSize: '1.1rem', marginBottom: 0 }}>
+                  Auction Catalog ({auctionItems.length})
+                </h3>
+              </div>
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <AnimatePresence>
                   {auctionItems.map((item, i) => (
-                    <motion.div key={item.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+                    <motion.div key={item.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
                       <ServiceCard
                         name={item.serviceName}
                         provider={item.serviceProvider}
@@ -479,63 +613,73 @@ export default function AuctionPage() {
                     </motion.div>
                   ))}
                 </AnimatePresence>
+
                 {auctionItems.length === 0 && (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
-                    <Gavel size={40} style={{ opacity: 0.3, marginBottom: 12 }} />
-                    <p>No auction items yet. Teacher needs to upload a case study.</p>
+                  <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)', border: '1px dashed var(--border-primary)', borderRadius: 'var(--card-radius)' }}>
+                    <Gavel size={36} style={{ opacity: 0.3, marginBottom: 8 }} />
+                    <p>No auction items loaded yet. The teacher must upload a case study.</p>
                   </div>
                 )}
+
                 {isTeacher && auctionItems.length > 0 && !activeItem && (
-                  <button onClick={handleEndAuction} className="btn-primary" style={{ marginTop: 20, padding: 16, background: '#ff6b6b' }}>
-                    🛑 End Auction & Evaluate
+                  <button onClick={handleEndAuction} className="btn-danger" style={{ marginTop: 16, width: '100%' }}>
+                    ■ End Auction & Compute Results
                   </button>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right — Bid Feed */}
+          {/* Right Column — Battle Log Feed */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <GlassCard hoverable={false} style={{ padding: 20 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                <TrendingUp size={18} color="#a29bfe" />
-                <h3 style={{ fontSize: '1rem', fontWeight: 600, fontFamily: 'var(--font-heading)' }}>Live Bid Feed</h3>
+            <div className="theme-card" style={{ padding: 18 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, borderBottom: '1px solid var(--border-primary)', paddingBottom: 10 }}>
+                <TrendingUp size={16} color="var(--accent-coral)" />
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
+                  Live Battle Feed
+                </h3>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 400, overflow: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 440, overflowY: 'auto' }}>
                 <AnimatePresence>
                   {bidFeed.map((bid, i) => (
                     <motion.div
                       key={`${bid.timestamp}-${i}`}
-                      initial={{ opacity: 0, x: 30, height: 0 }}
-                      animate={{ opacity: 1, x: 0, height: 'auto' }}
-                      exit={{ opacity: 0 }}
+                      initial={{ opacity: 0, x: 15 }}
+                      animate={{ opacity: 1, x: 0 }}
                       className="bid-entry"
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: '#e8e8f0' }}>{bid.teamName}</span>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#fdcb6e' }}>{bid.amount} CC</span>
+                        <span style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{bid.teamName}</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent-gold)' }}>{bid.amount} CC</span>
                       </div>
                     </motion.div>
                   ))}
                 </AnimatePresence>
                 {bidFeed.length === 0 && (
-                  <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px 0', fontSize: '0.85rem' }}>
-                    No bids yet. Waiting for action...
+                  <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px 0', fontSize: '0.85rem' }}>
+                    No bids recorded yet. Bids will stream here live.
                   </p>
                 )}
               </div>
-            </GlassCard>
+            </div>
 
-            {/* Connection status */}
-            <div style={{
-              padding: '12px 16px', borderRadius: 12,
-              background: 'rgba(0, 184, 148, 0.08)',
-              border: '1px solid rgba(0, 184, 148, 0.2)',
-              display: 'flex', alignItems: 'center', gap: 8,
-            }}>
-              <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#00b894', boxShadow: '0 0 8px #00b894' }} />
-              <span style={{ fontSize: '0.8rem', color: '#00b894' }}>Connected to {sessionCode}</span>
+            {/* Arena Status Badge */}
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 'var(--card-radius, 4px)',
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--border-primary)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent-green)' }} />
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                Arena connected · {sessionCode}
+              </span>
             </div>
           </div>
         </div>

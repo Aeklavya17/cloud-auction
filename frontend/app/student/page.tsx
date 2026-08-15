@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 
-const fadeInUp = { initial: { opacity: 0, y: 30 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.6 } };
+const fadeInUp = { initial: { opacity: 0, y: 20 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.4 } };
 
 export default function StudentPortal() {
   const router = useRouter();
@@ -18,7 +18,6 @@ export default function StudentPortal() {
   const [members, setMembers] = useState('');
   const [isJoining, setIsJoining] = useState(false);
   const [joinedTeam, setJoinedTeam] = useState<any>(null);
-  const [sessionInfo, setSessionInfo] = useState<any>(null);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,11 +25,6 @@ export default function StudentPortal() {
 
     setIsJoining(true);
     try {
-      // Verify session exists
-      const session = await api.getSession(sessionCode);
-      setSessionInfo(session);
-
-      // Join/create team
       const memberList = members.split(',').map(m => m.trim()).filter(Boolean);
       const team = await api.joinTeam({ sessionCode, teamName, members: memberList });
       setJoinedTeam(team);
@@ -46,29 +40,32 @@ export default function StudentPortal() {
     <main className="page-container">
       <Navbar />
       <div className="content-wrapper" style={{ paddingTop: 96, paddingBottom: 80 }}>
-        <motion.div initial="initial" animate="animate" variants={{ animate: { transition: { staggerChildren: 0.1 } } }}>
+        <motion.div initial="initial" animate="animate" variants={{ animate: { transition: { staggerChildren: 0.08 } } }}>
+          
           {/* Header */}
-          <motion.div variants={fadeInUp} style={{ marginBottom: 40 }}>
-            <h1 style={{ fontSize: '2.2rem', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>
-              <span className="gradient-text">Student</span> Portal
+          <motion.div variants={fadeInUp} style={{ marginBottom: 32 }}>
+            <h1 className="section-title">
+              Student <span style={{ color: 'var(--accent-green)' }}>Portal</span>
             </h1>
-            <p style={{ color: 'var(--text-secondary)', marginTop: 8 }}>Join a session, form your team, and compete in cloud auctions.</p>
+            <p className="section-subtitle">
+              Join a competition session, form your squad, and get ready for the architecture auction.
+            </p>
           </motion.div>
 
           {!joinedTeam ? (
-            <motion.div variants={fadeInUp} style={{ maxWidth: 520, margin: '0 auto' }}>
+            <motion.div variants={fadeInUp} style={{ maxWidth: 480, margin: '0 auto' }}>
               <GlassCard>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg, #00cec9, #55efc4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <LogIn size={22} color="white" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
+                  <div style={{ width: 40, height: 40, borderRadius: 'var(--card-radius, 4px)', background: 'var(--bg-secondary)', border: '1px solid var(--accent-green)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <LogIn size={20} color="var(--accent-green)" />
                   </div>
                   <div>
-                    <h2 style={{ fontSize: '1.2rem', fontWeight: 600, fontFamily: 'var(--font-heading)' }}>Join a Session</h2>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Enter the code from your teacher</p>
+                    <h2 style={{ fontSize: '1.1rem', fontWeight: 700, fontFamily: 'var(--font-heading)' }}>Join a Session</h2>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Enter the code provided by your instructor</p>
                   </div>
                 </div>
 
-                <form onSubmit={handleJoin} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                <form onSubmit={handleJoin} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   <div>
                     <label className="input-label">Session Code</label>
                     <input
@@ -76,12 +73,12 @@ export default function StudentPortal() {
                       placeholder="e.g. CLOUD2026"
                       value={sessionCode}
                       onChange={e => setSessionCode(e.target.value.toUpperCase())}
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: '1.2rem', textAlign: 'center', letterSpacing: 4, padding: '16px' }}
+                      style={{ textAlign: 'center', letterSpacing: 2, fontWeight: 700, fontSize: '1.1rem' }}
                     />
                   </div>
                   <div>
                     <label className="input-label">Team Name</label>
-                    <input className="input-glass" placeholder="e.g. Cloud Champions" value={teamName} onChange={e => setTeamName(e.target.value)} />
+                    <input className="input-glass" placeholder="e.g. Lambda Legends" value={teamName} onChange={e => setTeamName(e.target.value)} />
                   </div>
                   <div>
                     <label className="input-label">Team Members (comma-separated)</label>
@@ -91,52 +88,50 @@ export default function StudentPortal() {
                     type="submit"
                     className="btn-primary"
                     disabled={isJoining}
-                    style={{ width: '100%', marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                    style={{ width: '100%', marginTop: 8 }}
                   >
-                    {isJoining ? 'Joining...' : <><UserPlus size={18} /> Join Session</>}
+                    {isJoining ? 'Joining...' : <><UserPlus size={16} /> Join Session Floor</>}
                   </button>
                 </form>
               </GlassCard>
             </motion.div>
           ) : (
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.98 }}
               animate={{ opacity: 1, scale: 1 }}
-              style={{ maxWidth: 600, margin: '0 auto' }}
+              style={{ maxWidth: 540, margin: '0 auto' }}
             >
-              <GlassCard glowColor="rgba(0, 206, 201, 0.2)">
+              <GlassCard>
                 <div style={{ textAlign: 'center' }}>
-                  <motion.div
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 300, delay: 0.2 }}
+                  <div
                     style={{
-                      width: 80, height: 80, borderRadius: '50%', margin: '0 auto 20px',
-                      background: 'linear-gradient(135deg, #00cec9, #55efc4)',
+                      width: 56, height: 56, margin: '0 auto 16px',
+                      background: 'rgba(129, 199, 132, 0.15)',
+                      border: '1px solid var(--accent-green)',
+                      borderRadius: 'var(--card-radius, 4px)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      boxShadow: '0 8px 32px rgba(0, 206, 201, 0.3)',
                     }}
                   >
-                    <CheckCircle size={40} color="white" />
-                  </motion.div>
+                    <CheckCircle size={28} color="var(--accent-green)" />
+                  </div>
 
-                  <h2 style={{ fontSize: '1.5rem', fontWeight: 700, fontFamily: 'var(--font-heading)', marginBottom: 8 }}>
-                    You&apos;re In! 🎉
+                  <h2 style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-heading)', marginBottom: 6 }}>
+                    Team Registered! 🎉
                   </h2>
-                  <p style={{ color: 'var(--text-secondary)', marginBottom: 24 }}>
-                    Welcome to session <strong style={{ color: '#e8e8f0', fontFamily: 'var(--font-mono)' }}>{sessionCode}</strong>
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: 24, fontSize: '0.9rem' }}>
+                    Connected to session <strong style={{ color: 'var(--accent-coral)', fontFamily: 'var(--font-mono)' }}>{sessionCode}</strong>
                   </p>
 
-                  {/* Team Info */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24 }}>
+                  {/* Team Card Summary */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 24 }}>
                     <div className="stat-card">
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Team</div>
-                      <div style={{ fontSize: '1.1rem', fontWeight: 600, color: '#e8e8f0', marginTop: 4 }}>{joinedTeam.name}</div>
+                      <div className="stat-label">Team</div>
+                      <div className="stat-value" style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}>{joinedTeam.name}</div>
                     </div>
                     <div className="stat-card">
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Cloud Credits</div>
-                      <div style={{ fontSize: '1.3rem', fontWeight: 700, color: '#00cec9', fontFamily: 'var(--font-mono)', marginTop: 4 }}>
-                        <Zap size={16} style={{ display: 'inline', verticalAlign: 'middle' }} /> {joinedTeam.currentCC} CC
+                      <div className="stat-label">Cloud Credits</div>
+                      <div className="stat-value" style={{ fontSize: '1.1rem', color: 'var(--accent-green)' }}>
+                        <Zap size={14} style={{ display: 'inline', verticalAlign: 'middle' }} /> {joinedTeam.currentCC} CC
                       </div>
                     </div>
                   </div>
@@ -144,9 +139,9 @@ export default function StudentPortal() {
                   <button
                     className="btn-primary"
                     onClick={() => router.push(`/auction?session=${sessionCode}&teamId=${joinedTeam.id}&teamName=${encodeURIComponent(joinedTeam.name)}&cc=${joinedTeam.currentCC}`)}
-                    style={{ width: '100%', padding: '14px 28px', fontSize: '1rem' }}
+                    style={{ width: '100%' }}
                   >
-                    Enter Auction Arena →
+                    Enter Live Auction Deck →
                   </button>
                 </div>
               </GlassCard>
