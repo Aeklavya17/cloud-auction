@@ -1,0 +1,123 @@
+// Prisma schema for CloudBid Arena
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  teacherId     String   // Reference to teacher (could be a User model in a full auth system)
+  status        String   // e.g., 'created', 'active', 'ended'
+  startingCC    Int
+  maxTeams      Int
+  createdAt     DateTime @default(now())
+  seasonTag     String   // For multi-year reuse
+  teams         Team[]
+  sessionCaseStudies SessionCaseStudy[]
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     Session  @relation(fields: [sessionId], references: [id])
+  name        String
+  currentCC   Int
+  members     String[] // Storing as array of strings for simplicity (could be a relation to User)
+  @@unique([sessionId, name])
+  purchases   TeamPurchase[]
+  scoreResults ScoreResult[]
+  // Reverse relations
+  leadingAuctionItems AuctionItem[] @relation("LeadingTeam")
+  bids Bid[]
+}
+
+model CaseStudy {
+  id          String   @id @default(cuid())
+  title       String
+  rawText     String
+  fileUrl     String?  // URL to uploaded file (if stored elsewhere)
+  tags        String[] // Array of strings for tagging
+  referenceServices String[] // Array of service IDs that are the ideal architecture
+  sessionCaseStudies SessionCaseStudy[]
+}
+
+model SessionCaseStudy {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     Session  @relation(fields: [sessionId], references: [id])
+  caseStudyId String
+  caseStudy   CaseStudy @relation(fields: [caseStudyId], references: [id])
+  order       Int
+  status      String   // e.g., 'uploaded', 'aiSuggested', 'teacherReviewed', 'auctionReady', 'auctioned', 'scored'
+  auctionItems AuctionItem[]
+  teamPurchases TeamPurchase[]
+  scoreResults ScoreResult[]
+}
+
+// ServiceCatalogItem would be populated with AWS/Azure/GCP services
+model ServiceCatalogItem {
+  id          String   @id @default(cuid())
+  name        String
+  provider    String   // e.g., 'AWS', 'Azure', 'GCP'
+  category    String   // e.g., 'compute', 'storage', 'database', etc.
+  description String
+  basePrice   Int      // In Cloud Credits (CC)
+  auctionItems AuctionItem[]
+  teamPurchases TeamPurchase[]
+}
+
+model AuctionItem {
+  id            String   @id @default(cuid())
+  sessionCaseStudyId String
+  sessionCaseStudy   SessionCaseStudy @relation(fields: [sessionCaseStudyId], references: [id])
+  serviceCatalogId   String
+  serviceCatalog     ServiceCatalogItem @relation(fields: [serviceCatalogId], references: [id])
+  status             String   // e.g., 'pending', 'active', 'sold'
+  currentPrice       Int
+  leadingTeamId      String?  // Null if no bids yet
+  leadingTeam        Team?    @relation("LeadingTeam", fields: [leadingTeamId], references: [id])
+  timerEndsAt        DateTime?
+  bids               Bid[]
+  teamPurchase       TeamPurchase? @relation("AuctionItemPurchase")
+}
+
+model Bid {
+  id          String   @id @default(cuid())
+  auctionItemId String
+  auctionItem  AuctionItem @relation(fields: [auctionItemId], references: [id])
+  teamId       String
+  team         Team @relation(fields: [teamId], references: [id])
+  amount       Int
+  createdAt    DateTime @default(now())
+}
+
+model TeamPurchase {
+  id              String   @id @default(cuid())
+  teamId          String
+  team            Team @relation(fields: [teamId], references: [id])
+  serviceCatalogId String
+  serviceCatalog   ServiceCatalogItem @relation(fields: [serviceCatalogId], references: [id])
+  pricePaid       Int
+  sessionCaseStudyId String
+  sessionCaseStudy  SessionCaseStudy @relation(fields: [sessionCaseStudyId], references: [id])
+  auctionItemId   String @unique
+  auctionItem     AuctionItem @relation("AuctionItemPurchase", fields: [auctionItemId], references: [id])
+}
+
+model ScoreResult {
+  id              String   @id @default(cuid())
+  teamId          String
+  team            Team @relation(fields: [teamId], references: [id])
+  sessionCaseStudyId String
+  sessionCaseStudy  SessionCaseStudy @relation(fields: [sessionCaseStudyId], references: [id])
+  coverage        Float   // 0-1
+  correctness     Float   // 0-1
+  efficiency      Float   // 0-1 (based on leftover CC)
+  redundancyPenalty Float // 0-1 (penalty, so subtract)
+  totalPoints     Float   // Calculated score
+}

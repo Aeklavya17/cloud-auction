@@ -1,0 +1,20 @@
+{
+  "name": "cloud-bid-arena",
+  "version": "1.0.0",
+  "description": "CloudBid Arena - Gamified Cloud Provider & Services Auction Portal",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "start:backend": "cd backend && npm start",
+    "start:frontend": "cd frontend && npm start",
+    "install-all": "cd backend && npm install && cd ../frontend && npm install"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "keywords": ["cloud", "auction", "education", "socket.io", "nextjs"],
+  "author": "CloudBid Arena Team",
+  "license": "MIT"
+}
