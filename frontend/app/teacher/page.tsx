@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Plus, Upload, Users, FileText, Sparkles, CheckCircle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import GlassCard from '@/components/GlassCard';
+import TeacherAuthModal from '@/components/TeacherAuthModal';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
@@ -13,6 +14,7 @@ const fadeInUp = { initial: { opacity: 0, y: 20 }, animate: { opacity: 1, y: 0 }
 
 export default function TeacherDashboard() {
   const router = useRouter();
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [sessionCode, setSessionCode] = useState('');
   const [startingCC, setStartingCC] = useState(10000);
   const [maxTeams, setMaxTeams] = useState(8);
@@ -28,8 +30,19 @@ export default function TeacherDashboard() {
   const [isAddingExtras, setIsAddingExtras] = useState(false);
 
   useEffect(() => {
-    api.getServices().then(setAllServices).catch(console.error);
+    try {
+      const auth = sessionStorage.getItem('cloudbid_teacher_auth');
+      if (auth === 'true') {
+        setIsAuthenticated(true);
+      }
+    } catch {}
   }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      api.getServices().then(setAllServices).catch(console.error);
+    }
+  }, [isAuthenticated]);
 
   const handleAddExtraServices = async () => {
     if (!aiAnalysis?.sessionCaseStudy?.id || selectedExtraServices.length === 0) return;
@@ -88,6 +101,9 @@ export default function TeacherDashboard() {
 
   return (
     <main className="page-container">
+      {!isAuthenticated && (
+        <TeacherAuthModal onAuthenticated={() => setIsAuthenticated(true)} />
+      )}
       <Navbar />
       <div className="content-wrapper" style={{ paddingTop: 96, paddingBottom: 80 }}>
         <motion.div initial="initial" animate="animate" variants={{ animate: { transition: { staggerChildren: 0.08 } } }}>

@@ -109,6 +109,15 @@ io.on('connection', (socket) => {
         return;
       }
 
+      // Rate limiting: 600ms debounce per team
+      const now = Date.now();
+      const lastBidTime = socket.lastBidTime || 0;
+      if (now - lastBidTime < 600) {
+        socket.emit('bidError', { message: 'Bidding too fast! Please wait a moment.' });
+        return;
+      }
+      socket.lastBidTime = now;
+
       // Check if team is already leading
       if (item.leadingTeamId === teamId) {
         socket.emit('bidError', { message: 'You are already the highest bidder' });
