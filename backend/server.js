@@ -44,8 +44,19 @@ app.get('/', (req, res) => {
   res.json({
     name: 'CloudBid Arena API',
     version: '2.0.0',
-    status: 'running',
-    endpoints: ['/api/sessions', '/api/teams', '/api/auction', '/api/case-studies', '/api/leaderboard', '/api/ai'],
+    status: 'online 🚀',
+    uptime: `${Math.floor(process.uptime())}s`,
+    timestamp: new Date().toISOString(),
+    endpoints: ['/api/sessions', '/api/teams', '/api/auction', '/api/case-studies', '/api/leaderboard', '/api/ai', '/health'],
+  });
+});
+
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    uptime: process.uptime(),
+    timestamp: Date.now(),
+    message: 'CloudBid Arena Server is Active and Healthy 🟢'
   });
 });
 
@@ -354,6 +365,18 @@ async function start() {
     console.log(`   API:    http://localhost:${PORT}`);
     console.log(`   Socket: http://localhost:${PORT}`);
     console.log(`   AI:     ${process.env.AI_PROVIDER || 'groq'}\n`);
+
+    // Keep-Alive Self Pinger for Render Free Tier (pings /health every 10 minutes)
+    const appUrl = process.env.RENDER_EXTERNAL_URL || process.env.APP_URL;
+    if (appUrl) {
+      console.log(`🔄 Keep-Alive pinger enabled for: ${appUrl}/health`);
+      setInterval(() => {
+        fetch(`${appUrl}/health`)
+          .then(r => r.json())
+          .then(d => console.log(`[Keep-Alive] Pinged server: ${d.status}`))
+          .catch(e => console.log(`[Keep-Alive] Ping failed:`, e.message));
+      }, 10 * 60 * 1000); // Every 10 mins
+    }
   });
 }
 
