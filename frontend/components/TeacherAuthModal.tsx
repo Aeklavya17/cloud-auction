@@ -123,10 +123,6 @@ export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalPr
             Unlock Console <ArrowRight size={16} />
           </button>
         </form>
-
-        <div style={{ marginTop: 20, fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-          🔒 Default Passcode: <strong>TEACHER2026</strong>
-        </div>
       </motion.div>
     </div>
   );
