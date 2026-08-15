@@ -62,7 +62,7 @@ export default function Navbar() {
         <BrandLogo size="md" />
 
         {/* Desktop Nav Links */}
-        <div className="hidden md:flex" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div className="nav-desktop-links">
           {navItems.map((item) => {
             const isActive = pathname === item.href;
             const Icon = item.icon;
@@ -116,15 +116,11 @@ export default function Navbar() {
           </button>
 
           <ThemeSwitcher />
-          
-          <div className="hidden sm:block">
-            <TestSetupButton />
-          </div>
 
           {/* Mobile Menu Hamburger */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden"
+            className="nav-mobile-toggle"
             style={{
               padding: 8,
               background: 'var(--bg-secondary)',
@@ -132,7 +128,6 @@ export default function Navbar() {
               borderRadius: 'var(--card-radius, 4px)',
               color: 'var(--text-primary)',
               cursor: 'pointer',
-              display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               minWidth: 36,

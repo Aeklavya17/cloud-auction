@@ -78,10 +78,9 @@ export default function Home() {
       <Navbar />
 
       {/* ==================== HERO SECTION ==================== */}
-      <section className="content-wrapper" style={{ position: 'relative', zIndex: 1, paddingTop: 100, paddingBottom: 30 }}>
+      <section className="content-wrapper" style={{ position: 'relative', zIndex: 1, paddingTop: 'clamp(76px, 12vw, 100px)', paddingBottom: 24 }}>
         <div
           style={{
-            minHeight: 'calc(75vh - 60px)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -99,21 +98,24 @@ export default function Home() {
             style={{
               display: 'inline-flex',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: 8,
               padding: '6px 14px',
               background: 'rgba(234, 122, 118, 0.08)',
               border: '1px solid var(--accent-coral)',
               boxShadow: 'var(--card-shadow-sm)',
               borderRadius: 'var(--card-radius, 6px)',
-              marginBottom: 24,
-              fontSize: '0.8rem',
+              marginBottom: 20,
+              fontSize: '0.78rem',
               color: 'var(--accent-coral)',
               fontFamily: 'var(--font-mono)',
               fontWeight: 700,
               letterSpacing: '0.5px',
+              maxWidth: '92vw',
+              textAlign: 'center',
             }}
           >
-            <Zap size={14} color="var(--accent-coral)" />
+            <Zap size={14} color="var(--accent-coral)" style={{ flexShrink: 0 }} />
             <span>Gamified Cloud Architecture Auction</span>
           </motion.div>
 
@@ -122,12 +124,12 @@ export default function Home() {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.1, duration: 0.4 }}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: 18, flexWrap: 'wrap' }}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}
           >
             <BrandLogo size="lg" showText={false} />
             <h1
               style={{
-                fontSize: 'clamp(2.2rem, 5vw, 3.5rem)',
+                fontSize: 'clamp(1.85rem, 6vw, 3.5rem)',
                 fontWeight: 800,
                 lineHeight: 1.15,
                 fontFamily: 'var(--font-heading)',

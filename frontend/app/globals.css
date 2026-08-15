@@ -594,6 +594,26 @@ body {
   line-height: 1.5;
 }
 
+/* Navbar Responsive Rules */
+.nav-desktop-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-mobile-toggle {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .nav-desktop-links {
+    display: none !important;
+  }
+  .nav-mobile-toggle {
+    display: flex !important;
+  }
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .content-wrapper {
@@ -608,10 +628,6 @@ body {
 
   .content-wrapper {
     padding: 0 12px;
-  }
-
-  .nav-label {
-    display: none !important;
   }
 
   .section-title {
