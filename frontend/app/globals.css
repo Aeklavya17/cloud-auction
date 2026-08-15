@@ -653,5 +653,27 @@ body {
 
   .section-title {
     font-size: 1.05rem;
+    line-height: 1.25;
+  }
+
+  .section-subtitle {
+    font-size: 0.85rem;
+    margin-bottom: 1rem;
+  }
+
+  .glass-card,
+  .theme-card,
+  .glass {
+    padding: 16px 14px !important;
+  }
+
+  .stat-card {
+    padding: 12px 10px;
+  }
+
+  .input-glass,
+  .input-field {
+    padding: 10px 12px;
+    font-size: 0.85rem;
   }
 }
