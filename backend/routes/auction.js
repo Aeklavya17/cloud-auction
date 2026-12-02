@@ -20,7 +20,8 @@ router.get('/live/:code', async (req, res) => {
     }
     const active = items.find(item => item.status === 'active');
     const revision = active ? `${active.id}:${active.bidCount}` : '';
-    const team = typeof req.query.teamId === 'string' ? await teamDB.getById(req.query.teamId) : null;
+    const teamId = typeof req.query.teamId === 'string' ? req.query.teamId.trim() : '';
+    const team = teamId ? await teamDB.getById(teamId) : null;
     const bids = active && revision !== req.query.revision ? await bidDB.getByAuctionItem(active.id) : null;
     const isHost = session.hostToken && safeEqual(req.get('x-host-token'), session.hostToken);
     res.json({
