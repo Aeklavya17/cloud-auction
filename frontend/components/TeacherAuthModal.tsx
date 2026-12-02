@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
 
 interface TeacherAuthModalProps {
-  onAuthenticated: () => void;
+  onAuthenticated: (pin: string) => void;
 }
 
 export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalProps) {
@@ -30,7 +30,7 @@ export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalPr
         sessionStorage.setItem('cloudbid_teacher_pin', clean);
       } catch {}
       toast.success('Instructor verified!');
-      onAuthenticated();
+      onAuthenticated(clean);
     } catch (err: any) {
       setError(true);
       toast.error(err?.message || 'Invalid Teacher PIN');

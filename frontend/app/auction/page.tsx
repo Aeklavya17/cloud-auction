@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar';
 import GlassCard from '@/components/GlassCard';
 import AuctionTimer from '@/components/AuctionTimer';
 import ServiceCard from '@/components/ServiceCard';
+import TeacherAuthModal from '@/components/TeacherAuthModal';
 import { api } from '@/lib/api';
 import { getSocket, initSocket, disconnectSocket, placeBid as emitBid, startAuction as emitStart } from '@/lib/socket';
 import toast from 'react-hot-toast';
@@ -32,6 +33,7 @@ export default function AuctionPage() {
   // Host access is granted by the server, never inferred from the URL. 'denied' means we
   // could not present a valid host token for this session.
   const [hostState, setHostState] = useState<'idle' | 'checking' | 'authorized' | 'denied'>('idle');
+  const [showHostLogin, setShowHostLogin] = useState(false);
 
   const [auctionItems, setAuctionItems] = useState<any[]>([]);
   const [activeItem, setActiveItem] = useState<any>(null);
@@ -58,24 +60,25 @@ export default function AuctionPage() {
   // The session's host token authorizes every teacher-only auction control. It is handed
   // out once at session creation; on a reload we re-claim it with the instructor PIN that
   // /teacher stored. Anyone without either gets a student view.
-  const resolveHostToken = async (code: string): Promise<string> => {
-    try {
-      const cached = sessionStorage.getItem(`cloudbid_host_${code}`);
-      if (cached) return cached;
-
-      const pin = sessionStorage.getItem('cloudbid_teacher_pin');
-      if (!pin) return '';
-
-      const { hostToken } = await api.claimHostToken(code, pin);
-      if (hostToken) sessionStorage.setItem(`cloudbid_host_${code}`, hostToken);
-      return hostToken || '';
-    } catch {
-      return '';
+  const resolveHostToken = async (code: string, verifiedPin?: string): Promise<string> => {
+    let pin = verifiedPin;
+    if (!pin) {
+      try {
+        const cached = sessionStorage.getItem(`cloudbid_host_${code}`);
+        if (cached) return cached;
+        pin = sessionStorage.getItem('cloudbid_teacher_pin') || undefined;
+      } catch {}
     }
+    if (!pin) return '';
+    const { hostToken } = await api.claimHostToken(code, pin);
+    if (hostToken) {
+      try { sessionStorage.setItem(`cloudbid_host_${code}`, hostToken); } catch {}
+    }
+    return hostToken || '';
   };
 
-  const connectToSession = useCallback(async (overrideCode?: string | any, overrideTId?: string | any, overrideTName?: string | any) => {
-    const finalCode = typeof overrideCode === 'string' ? overrideCode : joinSessionCode;
+  const connectToSession = useCallback(async (overrideCode?: string, overrideTId?: string, overrideTName?: string, verifiedPin?: string) => {
+    const finalCode = (overrideCode ?? joinSessionCode).trim();
     const finalTId = typeof overrideTId === 'string' ? overrideTId : joinTeamId;
     const finalTName = typeof overrideTName === 'string' ? overrideTName : joinTeamName;
 
@@ -87,7 +90,11 @@ export default function AuctionPage() {
     let hostToken = '';
     if (isHostAttempt) {
       setHostState('checking');
-      hostToken = await resolveHostToken(finalCode);
+      try {
+        hostToken = await resolveHostToken(finalCode, verifiedPin);
+      } catch (error) {
+        if (verifiedPin) toast.error(error instanceof Error ? error.message : 'Unable to open the auction');
+      }
       if (!hostToken) {
         setHostState('denied');
         return;
@@ -99,6 +106,8 @@ export default function AuctionPage() {
     setTeamName(finalTName);
     liveHostToken.current = hostToken;
 
+    disconnectSocket();
+    setIsConnected(false);
     const socket = initSocket(finalCode, isHostAttempt ? { hostToken } : { teamId: finalTId });
 
     socket.on('joinedSession', () => {
@@ -350,6 +359,10 @@ export default function AuctionPage() {
   if (hostState === 'denied') {
     return (
       <main className="page-container">
+        {showHostLogin && <TeacherAuthModal onAuthenticated={pin => {
+          setShowHostLogin(false);
+          void connectToSession(undefined, '', '', pin);
+        }} />}
         <Navbar />
         <div className="content-wrapper" style={{ paddingTop: 100, paddingBottom: 80 }}>
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 460, margin: '0 auto' }}>
@@ -368,7 +381,7 @@ export default function AuctionPage() {
                 Host Access <span style={{ color: 'var(--accent-red)' }}>Required</span>
               </h1>
               <p className="section-subtitle" style={{ marginBottom: 0 }}>
-                Only the instructor who created this session can run the bidding floor.
+                Enter the teacher PIN to host this session.
               </p>
             </div>
 
@@ -379,15 +392,14 @@ export default function AuctionPage() {
                   get the bidding view for your team.
                 </p>
                 <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                  If you are the instructor, unlock the teacher console with your PIN first,
-                  then reopen this auction.
+                  If you are the instructor, verify your PIN here to open the host controls.
                 </p>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button className="btn-primary" onClick={() => router.push('/student')} style={{ flex: 1, minWidth: 140 }}>
                     Join as a Team
                   </button>
-                  <button className="btn-secondary" onClick={() => router.push('/teacher')} style={{ flex: 1, minWidth: 140 }}>
-                    Teacher Console
+                  <button className="btn-secondary" onClick={() => setShowHostLogin(true)} style={{ flex: 1, minWidth: 140 }}>
+                    Enter Teacher PIN
                   </button>
                 </div>
               </div>
