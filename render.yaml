@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: cloud-auction
+    runtime: docker
+    rootDir: backend
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: TEACHER_PIN
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

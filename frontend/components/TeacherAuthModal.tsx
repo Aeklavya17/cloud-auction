@@ -2,32 +2,40 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, KeyRound, ShieldAlert, ArrowRight } from 'lucide-react';
+import { Lock, KeyRound, ShieldAlert, ArrowRight, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { api } from '@/lib/api';
 
 interface TeacherAuthModalProps {
   onAuthenticated: () => void;
 }
 
-const TEACHER_PASSCODES = ['TEACHER2026', 'CLOUDBID', 'ADMIN2026', 'TEACHER'];
-
 export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalProps) {
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState(false);
+  const [checking, setChecking] = useState(false);
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  // Verified by the server, not against a list in this bundle. The PIN is also kept for
+  // the duration of the tab so /auction can claim the session's host token with it.
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const clean = passcode.trim().toUpperCase();
+    const clean = passcode.trim();
+    if (!clean || checking) return;
 
-    if (TEACHER_PASSCODES.includes(clean)) {
+    setChecking(true);
+    try {
+      await api.verifyTeacherPin(clean);
       try {
         sessionStorage.setItem('cloudbid_teacher_auth', 'true');
+        sessionStorage.setItem('cloudbid_teacher_pin', clean);
       } catch {}
       toast.success('Instructor verified!');
       onAuthenticated();
-    } else {
+    } catch (err: any) {
       setError(true);
-      toast.error('Invalid Teacher Passcode');
+      toast.error(err?.message || 'Invalid Teacher PIN');
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -109,6 +117,7 @@ export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalPr
                 setError(false);
               }}
               autoFocus
+              disabled={checking}
               style={{
                 textAlign: 'center',
                 letterSpacing: 4,
@@ -119,8 +128,23 @@ export default function TeacherAuthModal({ onAuthenticated }: TeacherAuthModalPr
             />
           </div>
 
-          <button type="submit" className="btn-primary" style={{ width: '100%' }}>
-            Unlock Console <ArrowRight size={16} />
+          <button type="submit" className="btn-primary" style={{ width: '100%' }} disabled={checking}>
+            {checking ? (
+              <>
+                <motion.span
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                  style={{ display: 'flex' }}
+                >
+                  <Loader2 size={16} />
+                </motion.span>
+                Verifying…
+              </>
+            ) : (
+              <>
+                Unlock Console <ArrowRight size={16} />
+              </>
+            )}
           </button>
         </form>
       </motion.div>

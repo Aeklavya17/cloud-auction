@@ -83,6 +83,22 @@ async function callAI(messages, options = {}) {
   }
 }
 
+// Models sometimes wrap JSON in markdown fences or add a sentence of preamble.
+// Strip fences, then take the outermost {...} span before parsing.
+function parseAIJson(content) {
+  if (!content) return null;
+  const withoutFences = content.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  const start = withoutFences.indexOf('{');
+  const end = withoutFences.lastIndexOf('}');
+  if (start === -1 || end === -1 || end < start) return null;
+  try {
+    return JSON.parse(withoutFences.slice(start, end + 1));
+  } catch (e) {
+    console.error('Failed to parse AI JSON:', e.message);
+    return null;
+  }
+}
+
 // Analyze a case study and extract requirements
 async function analyzeCaseStudy(caseStudyText, availableServices = []) {
   const serviceList = availableServices.map(s => `- ${s.name} (${s.provider}, ${s.category}): ${s.description}`).join('\n');
@@ -118,11 +134,10 @@ Rules:
   try {
     const content = await callAI(messages);
     if (!content) return null;
-    
-    // Clean potential markdown blocks
-    const cleaned = content.replace(/```json\n?/g, '').replace(/```\n?/g, '');
-    const result = JSON.parse(cleaned);
-    
+
+    const result = parseAIJson(content);
+    if (!result) return null;
+
     // Backward compatibility: map optimalServices to recommendedServices if needed by other components,
     // or just let the caller handle optimal vs distractor.
     return {
@@ -167,16 +182,10 @@ Evaluate and respond with JSON only.`
   ];
 
   const result = await callAI(messages);
-  if (!result) {
-    return { coverage: 0.5, correctness: 0.5, efficiency: 0.5, redundancyPenalty: 0.1, feedback: 'AI evaluation unavailable' };
-  }
+  const fallback = { coverage: 0.5, correctness: 0.5, efficiency: 0.5, redundancyPenalty: 0.1, feedback: 'AI evaluation unavailable' };
+  if (!result) return fallback;
 
-  try {
-    const cleaned = result.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    return JSON.parse(cleaned);
-  } catch (e) {
-    return { coverage: 0.5, correctness: 0.5, efficiency: 0.5, redundancyPenalty: 0.1, feedback: 'Failed to parse evaluation' };
-  }
+  return parseAIJson(result) || { ...fallback, feedback: 'Failed to parse evaluation' };
 }
 
 // Generate real-time hints during auction
@@ -196,15 +205,131 @@ Respond with JSON only.`
   ];
 
   const result = await callAI(messages, { maxTokens: 150 });
-  if (!result) return { hint: 'Consider if this fits your architecture.', relevance: 'medium' };
+  const fallback = { hint: 'Consider if this fits your architecture.', relevance: 'medium' };
+  if (!result) return fallback;
 
-  try {
-    const cleaned = result.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    return JSON.parse(cleaned);
-  } catch (e) {
-    return { hint: 'Consider if this fits your architecture.', relevance: 'medium' };
-  }
+  return parseAIJson(result) || fallback;
 }
 
-module.exports = { callAI, analyzeCaseStudy, evaluateArchitecture, generateHint, getProvider };
+// Generate a post-auction teaching debrief for one team.
+//
+// Grounded on the answer key the game actually graded against: each auction item's
+// stored `isOptimal` flag and `aiRationale` (written at case-study upload time). Without
+// that grounding the model tends to invent a different "correct" architecture, which
+// contradicts the score the team just saw.
+//
+// Returns null on any failure — callers are expected to fall back to a deterministic
+// review rather than showing an error.
+async function generateDebrief({
+  teamName,
+  caseStudyTitle,
+  caseStudyText,
+  purchases = [],
+  allItems = [],
+  startingCC = 0,
+  ccRemaining = 0,
+}) {
+  const describe = (item) => {
+    const rationale = item.aiRationale ? ` — ${item.aiRationale}` : '';
+    return `- ${item.serviceName} (${item.serviceProvider || 'unknown'}, ${item.serviceCategory || 'unknown'})${rationale}`;
+  };
+
+  const purchasedIds = new Set(purchases.map(p => p.auctionItemId));
+  const optimalItems = allItems.filter(i => i.isOptimal);
+  const distractorItems = allItems.filter(i => !i.isOptimal);
+  const missedItems = optimalItems.filter(i => !purchasedIds.has(i.id));
+
+  const purchasedLines = purchases.length
+    ? purchases.map(p => {
+        const item = allItems.find(i => i.id === p.auctionItemId) || {};
+        const verdict = item.isOptimal ? 'CORRECT CHOICE' : 'TRAP / SUBOPTIMAL';
+        const rationale = item.aiRationale ? ` — ${item.aiRationale}` : '';
+        return `- ${p.serviceName} — paid ${p.pricePaid} CC — ${verdict}${rationale}`;
+      }).join('\n')
+    : '(this team bought nothing)';
+
+  const messages = [
+    {
+      role: 'system',
+      content: `You are a senior cloud architect running a post-mortem for a student team in a classroom auction game.
+
+Write for a student who is learning cloud architecture. Be direct and specific. Name real
+failure modes rather than generic advice. Never invent services that are not in the lists
+you are given, and never contradict the CORRECT CHOICE / TRAP labels provided — they are
+the graded answer key.
+
+Respond with valid JSON only, no markdown, no code blocks:
+{
+  "verdict": "one punchy sentence summarizing how this team did",
+  "grade": "A" | "B" | "C" | "D",
+  "strengths": [{"service": "name", "why": "what this correctly solved in the case study"}],
+  "mistakes": [{"service": "name", "why": "why this was the wrong pick here", "consequence": "the concrete production failure this would cause"}],
+  "missed": [{"service": "name", "why": "what role this plays in the ideal architecture", "impact": "what breaks without it"}],
+  "budgetNote": "one sentence on how well they spent their Cloud Credits",
+  "nextTime": "one actionable sentence of coaching"
+}
+
+Rules:
+- "consequence" and "impact" must be concrete technical outcomes (timeouts, data loss,
+  cold-start latency, compliance failure), not vague warnings.
+- "service" must be the bare service name exactly as listed, with no provider or
+  category suffix — "Cloud Storage", never "Cloud Storage (GCP, storage)".
+- Grade on architecture quality: A = got the essential stack with no traps, D = mostly traps or nothing bought.
+- Keep every string under 220 characters.
+- Use empty arrays where a category does not apply. Do not pad.`,
+    },
+    {
+      role: 'user',
+      content: `CASE STUDY: ${caseStudyTitle || 'Untitled'}
+${(caseStudyText || '').substring(0, 2000)}
+
+IDEAL ARCHITECTURE (the graded answer key):
+${optimalItems.map(describe).join('\n') || '(none defined)'}
+
+KNOWN TRAPS in this auction (plausible but wrong for this case study):
+${distractorItems.map(describe).join('\n') || '(none defined)'}
+
+TEAM "${teamName}" BOUGHT:
+${purchasedLines}
+
+ESSENTIAL SERVICES THEY FAILED TO WIN:
+${missedItems.map(describe).join('\n') || '(none — they won every essential service)'}
+
+BUDGET: started with ${startingCC} CC, finished with ${ccRemaining} CC (spent ${startingCC - ccRemaining} CC).
+
+Respond with JSON only.`,
+    },
+  ];
+
+  const result = await callAI(messages, { maxTokens: 1200 });
+  if (!result) return null;
+
+  const parsed = parseAIJson(result);
+  if (!parsed || !parsed.verdict) return null;
+
+  // Models sometimes echo the "Name (provider, category)" format from the prompt lists.
+  // Strip the suffix and snap back to a real catalog name so the UI shows clean labels.
+  const knownNames = allItems.map(i => i.serviceName).filter(Boolean);
+  const cleanName = (raw) => {
+    const stripped = String(raw || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    return knownNames.find(n => n.toLowerCase() === stripped.toLowerCase()) || stripped;
+  };
+  const cleanList = (list) => (Array.isArray(list) ? list : [])
+    .filter(e => e && typeof e === 'object')
+    .map(e => ({ ...e, service: cleanName(e.service) }));
+
+  // Normalize so the UI can render without defensive checks on every field.
+  return {
+    verdict: parsed.verdict,
+    grade: parsed.grade || '—',
+    strengths: cleanList(parsed.strengths),
+    mistakes: cleanList(parsed.mistakes),
+    missed: cleanList(parsed.missed),
+    budgetNote: parsed.budgetNote || '',
+    nextTime: parsed.nextTime || '',
+    source: 'ai',
+  };
+}
+
+module.exports = { callAI, parseAIJson, analyzeCaseStudy, evaluateArchitecture, generateHint, generateDebrief, getProvider };
 

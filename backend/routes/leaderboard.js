@@ -1,7 +1,12 @@
 const express = require('express');
 const router = express.Router();
-const { scoreResultDB, teamDB, sessionDB, sessionCaseStudyDB, auctionItemDB } = require('../services/db');
-const { calculateScore } = require('../services/scoring');
+const { scoreResultDB, teamDB, sessionDB, sessionCaseStudyDB, auctionItemDB, teamPurchaseDB, caseStudyDB } = require('../services/db');
+const { buildDebrief } = require('../services/scoring');
+
+// Debrief generation is slow (one LLM call) and the results page may poll it while the
+// background job from endAuction is still running. Share one in-flight promise per team
+// so concurrent requests never trigger duplicate calls.
+const inFlightDebriefs = new Map();
 
 // Get score for a team on a case study
 router.get('/score/:teamId/:sessionCaseStudyId', async (req, res) => {
@@ -25,21 +30,92 @@ router.get('/session/:sessionCode/team/:teamId', async (req, res) => {
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const teamScore = await scoreResultDB.getBySessionAndTeam(session.id, req.params.teamId);
-    
+
     if (!teamScore) return res.status(404).json({ error: 'Score not found for this team' });
-    
-    // Also fetch expected architecture (optimal items) for comparison
+
+    // Expected architecture, with the rationale captured when the case study was analyzed
+    // so the results page can explain what each missing service was for.
     const scsList = await sessionCaseStudyDB.getBySession(session.id);
     let expectedArchitecture = [];
     if (scsList.length > 0) {
       const allItems = await auctionItemDB.getBySessionCaseStudy(scsList[0].id);
-      expectedArchitecture = allItems.filter(item => item.isOptimal).map(item => item.serviceName);
+      expectedArchitecture = allItems
+        .filter(item => item.isOptimal)
+        .map(item => ({
+          serviceName: item.serviceName,
+          serviceProvider: item.serviceProvider || '',
+          serviceCategory: item.serviceCategory || '',
+          aiRationale: item.aiRationale || '',
+          isOptimal: true,
+          soldTo: item.status === 'sold' ? item.leadingTeamName : null,
+          pricePaid: item.status === 'sold' ? item.currentPrice : null,
+        }));
     }
-    
-    res.json({ ...teamScore, expectedArchitecture });
+
+    res.json({ ...teamScore, expectedArchitecture, startingCC: session.startingCC });
   } catch (error) {
     console.error('Get team score error:', error);
     res.status(500).json({ error: 'Failed to get team score' });
+  }
+});
+
+// Get (or generate on demand) a team's AI architecture review.
+// Returns the cached review when the background job from endAuction has finished;
+// otherwise generates it now. Never fails hard — falls back to the deterministic review.
+router.get('/debrief/:sessionCode/:teamId', async (req, res) => {
+  const { sessionCode, teamId } = req.params;
+  const cacheKey = `${sessionCode}:${teamId}`;
+
+  try {
+    const session = await sessionDB.getByCode(sessionCode);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const scoreResult = await scoreResultDB.getBySessionAndTeam(session.id, teamId);
+    if (!scoreResult) return res.status(404).json({ error: 'Score not found for this team' });
+
+    if (scoreResult.debriefStatus === 'ready' && scoreResult.debrief) {
+      return res.json({ debrief: scoreResult.debrief, debriefStatus: 'ready' });
+    }
+
+    if (!inFlightDebriefs.has(cacheKey)) {
+      inFlightDebriefs.set(
+        cacheKey,
+        (async () => {
+          const scsList = await sessionCaseStudyDB.getBySession(session.id);
+          if (!scsList.length) throw new Error('No case study for session');
+          const scs = scsList[0];
+
+          const [team, items, purchases, caseStudy] = await Promise.all([
+            teamDB.getById(teamId),
+            auctionItemDB.getBySessionCaseStudy(scs.id),
+            teamPurchaseDB.getByTeamAndSession(teamId, scs.id),
+            caseStudyDB.getById(scs.caseStudyId),
+          ]);
+
+          const debrief = await buildDebrief({
+            team,
+            scoreRow: {
+              teamName: scoreResult.teamName,
+              ccRemaining: team?.currentCC ?? 0,
+              efficiency: scoreResult.efficiency,
+            },
+            items,
+            purchases,
+            caseStudy: caseStudy || {},
+            startingCC: session.startingCC || 0,
+          });
+
+          await scoreResultDB.update(scoreResult.id, { debrief, debriefStatus: 'ready' });
+          return debrief;
+        })().finally(() => inFlightDebriefs.delete(cacheKey))
+      );
+    }
+
+    const debrief = await inFlightDebriefs.get(cacheKey);
+    res.json({ debrief, debriefStatus: 'ready' });
+  } catch (error) {
+    console.error('Get debrief error:', error);
+    res.status(500).json({ error: 'Failed to generate debrief' });
   }
 });
 

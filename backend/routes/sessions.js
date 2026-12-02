@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const { sessionDB, teamDB } = require('../services/db');
+const { sessionDB, teamDB, stripSecrets } = require('../services/db');
+const { newToken, checkPinRequest } = require('../services/auth');
 
 // Create a new session
 router.post('/', async (req, res) => {
@@ -12,11 +13,38 @@ router.post('/', async (req, res) => {
     const existing = await sessionDB.getByCode(code);
     if (existing) return res.status(409).json({ error: 'Session code already exists' });
 
-    const session = await sessionDB.create({ code, startingCC, maxTeams, teacherId });
+    const session = await sessionDB.create({ code, startingCC, maxTeams, teacherId, hostToken: newToken() });
+
+    // The one response that carries the host token. Whoever created the session is the
+    // teacher; every later request for it has to present the teacher PIN.
     res.status(201).json(session);
   } catch (error) {
     console.error('Create session error:', error);
     res.status(500).json({ error: 'Failed to create session' });
+  }
+});
+
+// Re-issue the host token to a teacher who can prove the PIN. Needed after a page reload
+// or on a second device, since the token only ever crosses the wire at creation time.
+router.post('/:code/host-token', async (req, res) => {
+  try {
+    if (!checkPinRequest(req, res)) return;
+
+    const session = await sessionDB.getByCode(req.params.code);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    // Sessions created before host tokens existed have none. Mint one on first claim so
+    // an in-progress class keeps working without a migration.
+    let hostToken = session.hostToken;
+    if (!hostToken) {
+      hostToken = newToken();
+      await sessionDB.update(session.id, { hostToken });
+    }
+
+    res.json({ hostToken, sessionId: session.id, code: session.code });
+  } catch (error) {
+    console.error('Host token error:', error);
+    res.status(500).json({ error: 'Failed to issue host token' });
   }
 });
 
@@ -28,7 +56,7 @@ router.get('/:code', async (req, res) => {
 
     // Also get teams for this session
     const teams = await teamDB.getBySession(session.id);
-    res.json({ ...session, teams });
+    res.json({ ...stripSecrets(session), teams });
   } catch (error) {
     console.error('Get session error:', error);
     res.status(500).json({ error: 'Failed to get session' });
@@ -51,7 +79,7 @@ router.patch('/:id/status', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const sessions = await sessionDB.listAll();
-    res.json(sessions);
+    res.json(sessions.map(stripSecrets));
   } catch (error) {
     console.error('List sessions error:', error);
     res.status(500).json({ error: 'Failed to list sessions' });

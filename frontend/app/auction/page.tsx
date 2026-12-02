@@ -29,6 +29,9 @@ export default function AuctionPage() {
   const [currentCC, setCurrentCC] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
   const [isTeacher, setIsTeacher] = useState(false);
+  // Host access is granted by the server, never inferred from the URL. 'denied' means we
+  // could not present a valid host token for this session.
+  const [hostState, setHostState] = useState<'idle' | 'checking' | 'authorized' | 'denied'>('idle');
 
   const [auctionItems, setAuctionItems] = useState<any[]>([]);
   const [activeItem, setActiveItem] = useState<any>(null);
@@ -41,6 +44,8 @@ export default function AuctionPage() {
   const [timerRemaining, setTimerRemaining] = useState(0);
   const [timerTotal, setTimerTotal] = useState(10000);
   const [isUrgent, setIsUrgent] = useState(false);
+  const [countdownEnd, setCountdownEnd] = useState(0);
+  const hasEnded = useRef(false);
 
   // Quick join form
   const [joinSessionCode, setJoinSessionCode] = useState('');
@@ -48,30 +53,80 @@ export default function AuctionPage() {
   const [joinTeamName, setJoinTeamName] = useState('');
 
   const hasAutoConnected = useRef(false);
+  const liveHostToken = useRef('');
 
-  const connectToSession = useCallback((overrideCode?: string | any, overrideTId?: string | any, overrideTName?: string | any) => {
+  // The session's host token authorizes every teacher-only auction control. It is handed
+  // out once at session creation; on a reload we re-claim it with the instructor PIN that
+  // /teacher stored. Anyone without either gets a student view.
+  const resolveHostToken = async (code: string): Promise<string> => {
+    try {
+      const cached = sessionStorage.getItem(`cloudbid_host_${code}`);
+      if (cached) return cached;
+
+      const pin = sessionStorage.getItem('cloudbid_teacher_pin');
+      if (!pin) return '';
+
+      const { hostToken } = await api.claimHostToken(code, pin);
+      if (hostToken) sessionStorage.setItem(`cloudbid_host_${code}`, hostToken);
+      return hostToken || '';
+    } catch {
+      return '';
+    }
+  };
+
+  const connectToSession = useCallback(async (overrideCode?: string | any, overrideTId?: string | any, overrideTName?: string | any) => {
     const finalCode = typeof overrideCode === 'string' ? overrideCode : joinSessionCode;
     const finalTId = typeof overrideTId === 'string' ? overrideTId : joinTeamId;
     const finalTName = typeof overrideTName === 'string' ? overrideTName : joinTeamName;
 
     if (!finalCode) return toast.error('Enter session code');
 
+    // No team id means this visitor is claiming to be the host. Prove it before showing
+    // any controls — the session code alone is known to the whole class.
+    const isHostAttempt = !finalTId;
+    let hostToken = '';
+    if (isHostAttempt) {
+      setHostState('checking');
+      hostToken = await resolveHostToken(finalCode);
+      if (!hostToken) {
+        setHostState('denied');
+        return;
+      }
+    }
+
     setSessionCode(finalCode);
     setTeamId(finalTId);
     setTeamName(finalTName);
-    setIsTeacher(!finalTId);
+    liveHostToken.current = hostToken;
 
-    const socket = initSocket(finalCode);
+    const socket = initSocket(finalCode, isHostAttempt ? { hostToken } : { teamId: finalTId });
 
     socket.on('joinedSession', () => {
       setIsConnected(true);
       toast.success('Connected to auction arena!');
     });
 
+    // Only the server can turn the console on.
+    socket.on('hostAuthenticated', () => {
+      setIsTeacher(true);
+      setHostState('authorized');
+    });
+
+    socket.on('authError', (data: any) => {
+      toast.error(data?.message || 'Not authorized');
+      if (isHostAttempt) {
+        setIsTeacher(false);
+        setHostState('denied');
+        // A stale token from a deleted or recreated session would otherwise fail forever.
+        try { sessionStorage.removeItem(`cloudbid_host_${finalCode}`); } catch {}
+      }
+    });
+
     socket.on('auctionStarted', (data: any) => {
       setActiveItem(data.item);
       setTimerTotal(data.timerDuration);
       setTimerRemaining(data.timerDuration);
+      setCountdownEnd(Date.now() + data.timerDuration);
       sounds.playBid();
       toast('🎯 Auction started!', { icon: '🔔' });
     });
@@ -89,18 +144,15 @@ export default function AuctionPage() {
       setAuctionItems(prev => prev.map(i => i.id === item.id ? { ...i, ...item } : i));
     });
 
-    socket.on('timerTick', (data: any) => {
-      setTimerRemaining(data.remaining);
-      setTimerTotal(data.total);
-      setIsUrgent(data.isUrgent);
-      if (data.isUrgent || data.remaining <= 3000) {
-        sounds.playTick(true);
-      }
+    socket.on('timerReset', ({ timerDuration }) => {
+      setTimerTotal(timerDuration);
+      setCountdownEnd(Date.now() + timerDuration);
     });
 
     socket.on('saleInitiated', (data: any) => {
       setTimerTotal(data.timerDuration);
       setTimerRemaining(data.timerDuration);
+      setCountdownEnd(Date.now() + data.timerDuration);
       sounds.vibrateFinalCall();
       sounds.playTick(true);
       toast('Final call!', { icon: '⏳' });
@@ -111,6 +163,7 @@ export default function AuctionPage() {
       toast.success(`${data.serviceName} SOLD to ${data.teamName} for ${data.pricePaid} CC! 🎉`);
       setActiveItem(null);
       setTimerRemaining(0);
+      setCountdownEnd(0);
       setAuctionItems(prev => prev.map(i => i.id === data.auctionItemId ? { ...i, status: 'sold', leadingTeamName: data.teamName, currentPrice: data.pricePaid } : i));
     });
 
@@ -119,6 +172,7 @@ export default function AuctionPage() {
       toast(`${data.serviceName} went unsold`, { icon: '⏭️' });
       setActiveItem(null);
       setTimerRemaining(0);
+      setCountdownEnd(0);
       setAuctionItems(prev => prev.map(i => i.id === data.auctionItemId ? { ...i, status: 'unsold' } : i));
     });
 
@@ -132,7 +186,14 @@ export default function AuctionPage() {
       toast.error(data.message);
     });
 
+    // Surfaces the one-item-at-a-time rule to the teacher, among other start failures.
+    socket.on('auctionError', (data: any) => {
+      toast.error(data?.message || 'Auction action failed');
+    });
+
     socket.on('auctionEnded', () => {
+      if (hasEnded.current) return;
+      hasEnded.current = true;
       sounds.playVictory();
       toast.success('Auction has ended!');
       if (!finalTId) {
@@ -166,6 +227,68 @@ export default function AuctionPage() {
     }
   }, [connectToSession]);
 
+  useEffect(() => {
+    if (!isConnected || !sessionCode) return;
+    const controller = new AbortController();
+    let revision = '';
+    let retry: ReturnType<typeof setTimeout>;
+
+    async function sync() {
+      let delay = 3000;
+      try {
+        const state = await api.getLiveAuction(sessionCode, teamId, revision, liveHostToken.current, controller.signal);
+        if (controller.signal.aborted) return;
+        if (state.status === 'completed') {
+          if (!hasEnded.current) {
+            hasEnded.current = true;
+            const query = new URLSearchParams({ session: sessionCode });
+            if (teamId) query.set('teamId', teamId);
+            router.push(`${teamId ? '/results' : '/leaderboard'}?${query}`);
+          }
+          return;
+        }
+        const active = state.items.find((item: { status: string }) => item.status === 'active');
+        setAuctionItems(state.items);
+        setActiveItem(active || null);
+        if (state.currentCC !== null) setCurrentCC(state.currentCC);
+        if (state.bids) {
+          setBidFeed(state.bids.map((bid: Omit<BidEntry, 'timestamp'> & { createdAt: string }) => ({
+            ...bid, timestamp: bid.createdAt,
+          })));
+        }
+        revision = state.revision;
+        setTimerTotal(active?.salePending ? 5000 : 30000);
+        setCountdownEnd(active?.timerEndsAt ? Date.now() + active.timerEndsAt - state.serverTime : 0);
+        delay = active ? 1500 : 3000;
+      } catch {
+        delay = 5000;
+      }
+      if (!controller.signal.aborted) retry = setTimeout(sync, delay);
+    }
+
+    void sync();
+    return () => {
+      controller.abort();
+      clearTimeout(retry);
+    };
+  }, [isConnected, router, sessionCode, teamId]);
+
+  useEffect(() => {
+    let lastSecond = -1;
+    const tick = () => {
+      const remaining = Math.max(0, countdownEnd - Date.now());
+      const second = Math.ceil(remaining / 1000);
+      setTimerRemaining(remaining);
+      setIsUrgent(remaining > 0 && remaining <= 3000);
+      if (second > 0 && second <= 3 && second !== lastSecond && soundEnabled) sounds.playTick(true);
+      lastSecond = second;
+    };
+    tick();
+    if (!countdownEnd) return;
+    const interval = setInterval(tick, 100);
+    return () => clearInterval(interval);
+  }, [countdownEnd, soundEnabled]);
+
   const loadItems = async (code: string) => {
     try {
       const session = await api.getSession(code);
@@ -174,9 +297,6 @@ export default function AuctionPage() {
         if (scs.length > 0) {
           if (scs[0].caseStudy) {
             setCaseStudy(scs[0].caseStudy);
-          }
-          if (scs[0].auctionItems) {
-            setAuctionItems(scs[0].auctionItems);
           }
         }
       }
@@ -215,16 +335,68 @@ export default function AuctionPage() {
   };
 
   const handleEndAuction = async () => {
-    const session = await api.getSession(sessionCode);
-    if (session?.id) {
-      const socket = getSocket();
-      if (socket) socket.emit('endAuction', { sessionCode, sessionId: session.id });
-    }
+    // sessionId is derived from the authenticated socket server-side, so there is nothing
+    // to send but the room code.
+    const socket = getSocket();
+    if (socket) socket.emit('endAuction', { sessionCode });
   };
 
   useEffect(() => {
     return () => disconnectSocket();
   }, []);
+
+  // Claimed to be the host but could not present a valid host token. Previously this exact
+  // state — a session code with no teamId — rendered the full instructor console.
+  if (hostState === 'denied') {
+    return (
+      <main className="page-container">
+        <Navbar />
+        <div className="content-wrapper" style={{ paddingTop: 100, paddingBottom: 80 }}>
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 460, margin: '0 auto' }}>
+            <div style={{ textAlign: 'center', marginBottom: 24 }}>
+              <div style={{
+                width: 56, height: 56, margin: '0 auto 16px',
+                background: 'var(--bg-secondary)',
+                border: '1px solid var(--accent-red)',
+                borderRadius: 'var(--card-radius, 4px)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                boxShadow: 'var(--card-shadow)',
+              }}>
+                <AlertTriangle size={28} color="var(--accent-red)" />
+              </div>
+              <h1 className="section-title">
+                Host Access <span style={{ color: 'var(--accent-red)' }}>Required</span>
+              </h1>
+              <p className="section-subtitle" style={{ marginBottom: 0 }}>
+                Only the instructor who created this session can run the bidding floor.
+              </p>
+            </div>
+
+            <GlassCard>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  If you are a student, join with your team from the student page — you will
+                  get the bidding view for your team.
+                </p>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                  If you are the instructor, unlock the teacher console with your PIN first,
+                  then reopen this auction.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button className="btn-primary" onClick={() => router.push('/student')} style={{ flex: 1, minWidth: 140 }}>
+                    Join as a Team
+                  </button>
+                  <button className="btn-secondary" onClick={() => router.push('/teacher')} style={{ flex: 1, minWidth: 140 }}>
+                    Teacher Console
+                  </button>
+                </div>
+              </div>
+            </GlassCard>
+          </motion.div>
+        </div>
+      </main>
+    );
+  }
 
   // Not connected yet — show join form
   if (!isConnected) {

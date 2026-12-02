@@ -53,11 +53,15 @@ router.post('/', upload.single('file'), async (req, res) => {
           ?.filter(s => s.priority === 'essential' || s.priority === 'recommended')
           ?.map(s => s.serviceName) || [];
 
-        await caseStudyDB.create({
-          ...caseStudy,
+        // Update the existing case study in place. Calling create() here would mint a new
+        // doc id and leave the document actually linked to the session without tags or
+        // reference services.
+        await caseStudyDB.update(caseStudy.id, {
           tags: aiAnalysis.tags || [],
           referenceServices: refServiceNames,
         });
+        caseStudy.tags = aiAnalysis.tags || [];
+        caseStudy.referenceServices = refServiceNames;
 
         // If we have a session case study, generate auction items from recommendations
         if (sessionCaseStudy && (aiAnalysis.optimalServices || aiAnalysis.recommendedServices)) {

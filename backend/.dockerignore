@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!server.js
+!config/
+!config/*.js
+!models/
+!models/*.js
+!routes/
+!routes/*.js
+!seed/
+!seed/*.js
+!services/
+!services/*.js

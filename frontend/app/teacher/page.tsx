@@ -64,6 +64,16 @@ export default function TeacherDashboard() {
     try {
       const session = await api.createSession({ code: sessionCode, startingCC, maxTeams });
       setCreatedSession(session);
+
+      // The host token authorizes teacher-only socket events and is only returned here.
+      // /auction reads it back from sessionStorage; if the tab is closed, the teacher can
+      // re-claim it with the PIN.
+      if (session?.hostToken) {
+        try {
+          sessionStorage.setItem(`cloudbid_host_${session.code}`, session.hostToken);
+        } catch {}
+      }
+
       toast.success(`Session "${sessionCode}" created successfully!`);
     } catch (err: any) {
       toast.error(err.message || 'Failed to create session');

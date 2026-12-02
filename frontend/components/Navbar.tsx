@@ -183,7 +183,7 @@ export default function Navbar() {
           })}
           
           <div style={{ paddingTop: 8, borderTop: '1px solid var(--border-primary)', marginTop: 4 }}>
-            <TestSetupButton />
+            {process.env.NODE_ENV !== 'production' && <TestSetupButton />}
           </div>
         </div>
       )}

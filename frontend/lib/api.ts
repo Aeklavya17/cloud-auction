@@ -25,6 +25,19 @@ async function fetchJSON(url: string, options?: RequestInit) {
 }
 
 export const api = {
+  // Auth
+  // The teacher PIN is verified server-side; it is never bundled into the client.
+  verifyTeacherPin: (pin: string) =>
+    fetchJSON(`${getBaseUrl()}/auth/teacher`, { method: 'POST', body: JSON.stringify({ pin }) }),
+
+  // Re-issues the session's host token to a teacher who knows the PIN — needed after a
+  // page reload, since the token is only returned at session creation.
+  claimHostToken: (sessionCode: string, pin: string) =>
+    fetchJSON(`${getBaseUrl()}/sessions/${sessionCode}/host-token`, {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
+
   // Sessions
   createSession: (data: { code: string; startingCC: number; maxTeams: number }) =>
     fetchJSON(`${getBaseUrl()}/sessions`, { method: 'POST', body: JSON.stringify(data) }),
@@ -65,6 +78,12 @@ export const api = {
     fetchJSON(`${getBaseUrl()}/case-studies/session/${sessionId}`),
 
   // Auction
+  getLiveAuction: (code: string, teamId: string, revision: string, hostToken: string, signal: AbortSignal) =>
+    fetchJSON(`${getBaseUrl()}/auction/live/${encodeURIComponent(code)}?${new URLSearchParams({ teamId, revision })}`, {
+      signal,
+      headers: hostToken ? { 'X-Host-Token': hostToken } : undefined,
+    }),
+
   getAuctionItems: (sessionCaseStudyId: string) =>
     fetchJSON(`${getBaseUrl()}/auction/items/${sessionCaseStudyId}`),
 
@@ -97,6 +116,10 @@ export const api = {
 
   getTeamScoreBySession: (sessionCode: string, teamId: string) =>
     fetchJSON(`${getBaseUrl()}/leaderboard/session/${sessionCode}/team/${teamId}`),
+
+  // Returns the cached AI review, or generates it on demand (may take several seconds).
+  getDebrief: (sessionCode: string, teamId: string) =>
+    fetchJSON(`${getBaseUrl()}/leaderboard/debrief/${sessionCode}/${teamId}`),
 
   // AI
   getAIHint: (data: { caseStudyId: string; currentItemName: string; teamId: string }) =>

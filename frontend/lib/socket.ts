@@ -15,7 +15,7 @@ function getSocketUrl(): string {
 }
 
 export function getSocket(): Socket {
-  if (!socket || !socket.connected) {
+  if (!socket) {
     socket = io(getSocketUrl(), {
       transports: ['websocket', 'polling'],
       reconnection: true,
@@ -26,26 +26,56 @@ export function getSocket(): Socket {
   return socket;
 }
 
-export function initSocket(sessionCode: string): Socket {
+export interface SocketIdentity {
+  /** Team this socket bids for. The server attributes bids from this, not the payload. */
+  teamId?: string;
+  /** Session host token. Required for start / sell / unsold / end auction. */
+  hostToken?: string;
+}
+
+// Kept at module scope so the connect and reconnect handlers always re-announce the
+// current identity. A reconnect gets a brand new socket on the server with empty
+// socket.data, so a teacher who reconnected mid-auction would otherwise silently lose the
+// console and a student would stop being able to bid.
+let identity: SocketIdentity = {};
+let currentSessionCode = '';
+let boundSocket: Socket | null = null;
+
+function announce(s: Socket) {
+  if (!currentSessionCode) return;
+  s.emit('joinSession', currentSessionCode);
+  if (identity.hostToken) {
+    s.emit('authenticateHost', { sessionCode: currentSessionCode, hostToken: identity.hostToken });
+  } else if (identity.teamId) {
+    s.emit('identifyTeam', { sessionCode: currentSessionCode, teamId: identity.teamId });
+  }
+}
+
+export function initSocket(sessionCode: string, id: SocketIdentity = {}): Socket {
+  currentSessionCode = sessionCode;
+  identity = { ...identity, ...id };
+
   const s = getSocket();
 
-  s.on('connect', () => {
-    console.log('⚡ Connected to CloudBid Arena WebSockets');
-    s.emit('joinSession', sessionCode);
-  });
+  // Bind lifecycle handlers once per socket instance, otherwise every call to initSocket
+  // stacks another copy and the session gets re-announced N times per connect.
+  if (boundSocket !== s) {
+    boundSocket = s;
 
-  s.on('disconnect', () => {
-    console.log('💤 Disconnected from server');
-  });
+    s.on('connect', () => {
+      console.log('⚡ Connected to CloudBid Arena WebSockets');
+      announce(s);
+    });
 
-  s.on('reconnect', () => {
-    console.log('🔄 Reconnected, rejoining session...');
-    s.emit('joinSession', sessionCode);
-  });
+    s.on('disconnect', () => {
+      console.log('💤 Disconnected from server');
+    });
+
+  }
 
   // If already connected, join immediately
   if (s.connected) {
-    s.emit('joinSession', sessionCode);
+    announce(s);
   }
 
   return s;
@@ -56,6 +86,9 @@ export function disconnectSocket() {
     socket.disconnect();
     socket = null;
   }
+  boundSocket = null;
+  identity = {};
+  currentSessionCode = '';
 }
 
 export function placeBid(data: {

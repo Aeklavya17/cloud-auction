@@ -16,6 +16,9 @@ const sessionDB = {
       maxTeams: data.maxTeams || 8,
       createdAt: new Date().toISOString(),
       seasonTag: data.seasonTag || new Date().getFullYear().toString(),
+      // Secret that authorizes teacher-only socket events for this session. Must never
+      // reach a student — route responses go through stripSecrets() below.
+      hostToken: data.hostToken || null,
     };
     await docRef.set(session);
     return session;
@@ -42,6 +45,15 @@ const sessionDB = {
     return snap.docs.map(d => d.data());
   },
 };
+
+// Remove server-only fields before a session document goes out over the REST API.
+// /api/sessions and /api/sessions/:code are both unauthenticated — /admin lists every
+// session — so spreading a raw session doc into a response would hand out host tokens.
+function stripSecrets(session) {
+  if (!session) return session;
+  const { hostToken, ...safe } = session;
+  return safe;
+}
 
 // ==================== TEAMS ====================
 const teamsRef = db.collection(COLLECTIONS.TEAMS);
@@ -111,6 +123,11 @@ const caseStudyDB = {
   async getById(id) {
     const doc = await caseStudiesRef.doc(id).get();
     return doc.exists ? doc.data() : null;
+  },
+
+  async update(id, data) {
+    await caseStudiesRef.doc(id).update(data);
+    return { id, ...data };
   },
 
   async listAll() {
@@ -230,8 +247,40 @@ const auctionItemDB = {
     return snap.docs.map(d => d.data());
   },
 
+  // Only one item may be live at a time, so a team can never be the leading bidder on two
+  // items at once — which is what keeps the per-bid funds check sufficient and stops
+  // credits going negative at settlement. Filters in memory; a case study has ~8 items.
+  async hasActiveItem(sessionCaseStudyId, exceptId = null) {
+    const items = await this.getBySessionCaseStudy(sessionCaseStudyId);
+    return items.some(i => i.status === 'active' && i.id !== exceptId);
+  },
+
   async update(id, data) {
     await auctionItemsRef.doc(id).update(data);
+  },
+
+  async transition(sessionId, itemId, action) {
+    const itemRef = auctionItemsRef.doc(itemId);
+    return db.runTransaction(async tx => {
+      const itemDoc = await tx.get(itemRef);
+      if (!itemDoc.exists) return null;
+      const item = itemDoc.data();
+      const [study, session] = await tx.getAll(
+        sessionCaseStudiesRef.doc(item.sessionCaseStudyId), sessionsRef.doc(sessionId),
+      );
+      if (study.data()?.sessionId !== sessionId || !session.exists || session.data().status === 'completed') return null;
+      if (action === 'start') {
+        const items = await tx.get(auctionItemsRef.where('sessionCaseStudyId', '==', item.sessionCaseStudyId));
+        if (item.status !== 'pending' || items.docs.some(doc => doc.data().status === 'active')) return null;
+      } else if (item.status !== 'active' || (item.salePending && (action === 'sale' || item.timerEndsAt <= Date.now()))) {
+        return null;
+      }
+      const update = action === 'skip'
+        ? { status: 'unsold', timerEndsAt: null, salePending: false }
+        : { status: 'active', timerEndsAt: Date.now() + (action === 'sale' ? 5000 : 30000), salePending: action === 'sale' };
+      tx.update(itemRef, update);
+      return { ...item, ...update };
+    });
   },
 };
 
@@ -297,6 +346,137 @@ const teamPurchaseDB = {
   },
 };
 
+// ==================== ATOMIC AUCTION OPERATIONS ====================
+// Bidding is the one place in this app where concurrency is real: a class of teams taps
+// Bid on the same item within the same few milliseconds. Read-validate-write across
+// separate calls lets two bids both read the same stale currentPrice, both pass the
+// "higher than current" check, and then race — last write wins, so a lower bid can beat a
+// higher one. These run the whole check-and-write inside a Firestore transaction, which
+// retries automatically when a document it read was changed underneath it.
+
+// Result codes rather than thrown errors, so the socket layer can map each rejection to
+// the exact message the client already displays.
+async function placeBidTransaction({ auctionItemId, teamId, amount }) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) return { ok: false, code: 'INVALID_AMOUNT' };
+  const itemRef = auctionItemsRef.doc(auctionItemId);
+  const teamRef = teamsRef.doc(teamId);
+
+  return db.runTransaction(async (t) => {
+    const [itemDoc, teamDoc] = await t.getAll(itemRef, teamRef);
+
+    if (!itemDoc.exists) return { ok: false, code: 'ITEM_NOT_FOUND' };
+    if (!teamDoc.exists) return { ok: false, code: 'TEAM_NOT_FOUND' };
+
+    const item = itemDoc.data();
+    const team = teamDoc.data();
+    const [study, session] = await t.getAll(
+      sessionCaseStudiesRef.doc(item.sessionCaseStudyId), sessionsRef.doc(team.sessionId),
+    );
+    if (study.data()?.sessionId !== team.sessionId || !session.exists || session.data().status === 'completed') {
+      return { ok: false, code: 'NOT_ACTIVE' };
+    }
+
+    if (item.status !== 'active') return { ok: false, code: 'NOT_ACTIVE' };
+    if (item.salePending && item.timerEndsAt <= Date.now()) return { ok: false, code: 'NOT_ACTIVE' };
+    if (amount <= item.currentPrice) return { ok: false, code: 'TOO_LOW', currentPrice: item.currentPrice };
+    if (item.leadingTeamId === teamId) return { ok: false, code: 'ALREADY_LEADING' };
+    if (team.currentCC < amount) return { ok: false, code: 'INSUFFICIENT', currentCC: team.currentCC };
+
+    const bidCount = (item.bidCount || 0) + 1;
+    const timerEndsAt = Date.now() + 30000;
+
+    // teamName comes from the team document, never from the bid payload — otherwise a
+    // student could post bids that appear in the live feed under a rival's name.
+    t.update(itemRef, {
+      currentPrice: amount,
+      leadingTeamId: teamId,
+      leadingTeamName: team.name,
+      bidCount,
+      timerEndsAt,
+      salePending: false,
+    });
+
+    const bidRef = bidsRef.doc();
+    const bid = {
+      id: bidRef.id,
+      auctionItemId,
+      teamId,
+      teamName: team.name,
+      amount,
+      createdAt: new Date().toISOString(),
+    };
+    t.set(bidRef, bid);
+
+    return {
+      ok: true,
+      bid,
+      item: { ...item, currentPrice: amount, leadingTeamId: teamId, leadingTeamName: team.name, bidCount, timerEndsAt, salePending: false },
+    };
+  });
+}
+
+// Settle a sale: flip the item to sold, deduct the winner's credits, and record the
+// purchase as one unit. Without a transaction a double-fired sale timer could deduct
+// twice; the status re-check inside makes the second attempt a no-op.
+async function settleItemSaleTransaction(auctionItemId, { requireDue = false } = {}) {
+  const itemRef = auctionItemsRef.doc(auctionItemId);
+
+  return db.runTransaction(async (t) => {
+    const itemDoc = await t.get(itemRef);
+    if (!itemDoc.exists) return { ok: false, code: 'ITEM_NOT_FOUND' };
+
+    const item = itemDoc.data();
+    if (item.status !== 'active') return { ok: false, code: 'NOT_ACTIVE' };
+    if (requireDue && (!item.salePending || item.timerEndsAt > Date.now())) return { ok: false, code: 'NOT_DUE' };
+
+    // Nobody bid — skip the item without touching anyone's credits.
+    if (!item.leadingTeamId) {
+      const update = { status: 'unsold', salePending: false, timerEndsAt: null };
+      t.update(itemRef, update);
+      return { ok: true, sold: false, item: { ...item, ...update } };
+    }
+
+    const teamRef = teamsRef.doc(item.leadingTeamId);
+    const teamDoc = await t.get(teamRef);
+    if (!teamDoc.exists) return { ok: false, code: 'TEAM_NOT_FOUND' };
+
+    const team = teamDoc.data();
+    const price = item.currentPrice || 0;
+    const rawCC = (team.currentCC || 0) - price;
+    const newCC = Math.max(0, rawCC);
+
+    // Should be unreachable: only one item is ever active, and every bid is checked
+    // against the team's balance. If it fires, the single-active-item rule has regressed.
+    if (rawCC < 0) {
+      console.warn(
+        `⚠️  Credit floor applied: team "${team.name}" owed ${price} CC with only ` +
+        `${team.currentCC} CC for "${item.serviceName}". Clamped to 0.`
+      );
+    }
+
+    const update = { status: 'sold', salePending: false, timerEndsAt: null };
+    t.update(itemRef, update);
+    t.update(teamRef, { currentCC: newCC });
+
+    // Same field set as teamPurchaseDB.create — the debrief prompt reads auctionItemId,
+    // serviceName and pricePaid off these documents.
+    const purchaseRef = teamPurchasesRef.doc();
+    const purchase = {
+      id: purchaseRef.id,
+      teamId: item.leadingTeamId,
+      serviceCatalogId: item.serviceCatalogId,
+      serviceName: item.serviceName || '',
+      pricePaid: price,
+      sessionCaseStudyId: item.sessionCaseStudyId,
+      auctionItemId: item.id,
+      createdAt: new Date().toISOString(),
+    };
+    t.set(purchaseRef, purchase);
+
+    return { ok: true, sold: true, item: { ...item, ...update }, purchase, newCC, teamName: team.name, flooredBy: rawCC < 0 ? -rawCC : 0 };
+  });
+}
+
 // ==================== SCORE RESULTS ====================
 const scoreResultsRef = db.collection(COLLECTIONS.SCORE_RESULTS);
 
@@ -315,10 +495,19 @@ const scoreResultDB = {
       redundancyPenalty: data.redundancyPenalty,
       totalPoints: data.totalPoints,
       details: data.details || [],
+      // Qualitative AI review of the team's architecture. Never affects totalPoints —
+      // ranking stays deterministic so an AI outage can't reshuffle the leaderboard.
+      debrief: data.debrief || null,
+      debriefStatus: data.debriefStatus || 'pending', // pending | ready | failed
       createdAt: new Date().toISOString(),
     };
     await docRef.set(score);
     return score;
+  },
+
+  async update(id, data) {
+    await scoreResultsRef.doc(id).update(data);
+    return { id, ...data };
   },
 
   async getByTeamAndSession(teamId, sessionCaseStudyId) {
@@ -405,4 +594,7 @@ module.exports = {
   teamPurchaseDB,
   scoreResultDB,
   aiMemoryDB,
+  stripSecrets,
+  placeBidTransaction,
+  settleItemSaleTransaction,
 };

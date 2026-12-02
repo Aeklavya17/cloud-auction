@@ -1,6 +1,41 @@
 const express = require('express');
 const router = express.Router();
-const { auctionItemDB, serviceCatalogDB, bidDB, teamDB, teamPurchaseDB } = require('../services/db');
+const {
+  auctionItemDB, serviceCatalogDB, bidDB, teamDB, teamPurchaseDB,
+  sessionDB, sessionCaseStudyDB, settleItemSaleTransaction,
+} = require('../services/db');
+const { safeEqual } = require('../services/auth');
+
+router.get('/live/:code', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const session = await sessionDB.getByCode(req.params.code);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+    const [study] = await sessionCaseStudyDB.getBySession(session.id);
+    let items = study ? await auctionItemDB.getBySessionCaseStudy(study.id) : [];
+    const due = items.find(item => item.status === 'active' && item.salePending && item.timerEndsAt <= Date.now());
+    if (due) {
+      await settleItemSaleTransaction(due.id, { requireDue: true });
+      items = await auctionItemDB.getBySessionCaseStudy(study.id);
+    }
+    const active = items.find(item => item.status === 'active');
+    const revision = active ? `${active.id}:${active.bidCount}` : '';
+    const team = typeof req.query.teamId === 'string' ? await teamDB.getById(req.query.teamId) : null;
+    const bids = active && revision !== req.query.revision ? await bidDB.getByAuctionItem(active.id) : null;
+    const isHost = session.hostToken && safeEqual(req.get('x-host-token'), session.hostToken);
+    res.json({
+      status: session.status,
+      serverTime: Date.now(),
+      items: isHost ? items : items.map(({ isOptimal, aiRationale, ...item }) => item),
+      currentCC: team?.sessionId === session.id ? team.currentCC : null,
+      revision,
+      bids: bids?.slice(0, 20) ?? null,
+    });
+  } catch (error) {
+    console.error('Get live auction error:', error.message);
+    res.status(500).json({ error: 'Failed to sync auction' });
+  }
+});
 
 // Get auction items for a session case study
 router.get('/items/:sessionCaseStudyId', async (req, res) => {
