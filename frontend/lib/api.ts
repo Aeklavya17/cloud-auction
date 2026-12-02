@@ -13,15 +13,23 @@ function getBaseUrl(): string {
 }
 
 async function fetchJSON(url: string, options?: RequestInit) {
+  const headers = new Headers(options?.headers);
+  if (options?.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
+    headers,
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
     throw new Error(error.error || `HTTP ${response.status}`);
   }
   return response.json();
+}
+
+function teacherHeaders() {
+  return { 'X-Teacher-Pin': sessionStorage.getItem('cloudbid_teacher_pin') || '' };
 }
 
 export const api = {
@@ -40,7 +48,7 @@ export const api = {
 
   // Sessions
   createSession: (data: { code: string; startingCC: number; maxTeams: number }) =>
-    fetchJSON(`${getBaseUrl()}/sessions`, { method: 'POST', body: JSON.stringify(data) }),
+    fetchJSON(`${getBaseUrl()}/sessions`, { method: 'POST', headers: teacherHeaders(), body: JSON.stringify(data) }),
 
   getSession: (code: string) =>
     fetchJSON(`${getBaseUrl()}/sessions/${code}`),
@@ -49,10 +57,10 @@ export const api = {
     fetchJSON(`${getBaseUrl()}/sessions`),
 
   updateSessionStatus: (id: string, status: string) =>
-    fetchJSON(`${getBaseUrl()}/sessions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+    fetchJSON(`${getBaseUrl()}/sessions/${id}/status`, { method: 'PATCH', headers: teacherHeaders(), body: JSON.stringify({ status }) }),
 
   // Teams
-  joinTeam: (data: { sessionCode: string; teamName: string; members: string[] }) =>
+  joinTeam: (data: { sessionCode: string; teamName: string; members: string[]; teamToken?: string }) =>
     fetchJSON(`${getBaseUrl()}/teams`, { method: 'POST', body: JSON.stringify(data) }),
 
   getTeam: (sessionCode: string, teamName: string) =>
@@ -66,7 +74,7 @@ export const api = {
 
   // Case Studies
   uploadCaseStudy: (formData: FormData) =>
-    fetch(`${getBaseUrl()}/case-studies`, { method: 'POST', body: formData }).then(r => r.json()),
+    fetchJSON(`${getBaseUrl()}/case-studies`, { method: 'POST', headers: teacherHeaders(), body: formData }),
 
   getCaseStudies: () =>
     fetchJSON(`${getBaseUrl()}/case-studies`),
@@ -93,6 +101,7 @@ export const api = {
   generateAuctionItems: (sessionCaseStudyId: string, serviceIds: string[]) =>
     fetchJSON(`${getBaseUrl()}/auction/items/generate`, {
       method: 'POST',
+      headers: teacherHeaders(),
       body: JSON.stringify({ sessionCaseStudyId, serviceIds }),
     }),
 
@@ -122,8 +131,8 @@ export const api = {
     fetchJSON(`${getBaseUrl()}/leaderboard/debrief/${sessionCode}/${teamId}`),
 
   // AI
-  getAIHint: (data: { caseStudyId: string; currentItemName: string; teamId: string }) =>
-    fetchJSON(`${getBaseUrl()}/ai/hint`, { method: 'POST', body: JSON.stringify(data) }),
+  getAIHint: (data: { caseStudyId: string; currentItemName: string; teamId: string }, teamToken: string) =>
+    fetchJSON(`${getBaseUrl()}/ai/hint`, { method: 'POST', headers: { 'X-Team-Token': teamToken }, body: JSON.stringify(data) }),
 
   getAIStatus: () =>
     fetchJSON(`${getBaseUrl()}/ai/status`),

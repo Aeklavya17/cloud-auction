@@ -29,8 +29,13 @@ export function getSocket(): Socket {
 export interface SocketIdentity {
   /** Team this socket bids for. The server attributes bids from this, not the payload. */
   teamId?: string;
+  teamToken?: string;
   /** Session host token. Required for start / sell / unsold / end auction. */
   hostToken?: string;
+}
+
+export function teamCredentialKey(sessionCode: string, teamId: string) {
+  return `cloudbid_team_${JSON.stringify([sessionCode, teamId])}`;
 }
 
 // Kept at module scope so the connect and reconnect handlers always re-announce the
@@ -47,7 +52,7 @@ function announce(s: Socket) {
   if (identity.hostToken) {
     s.emit('authenticateHost', { sessionCode: currentSessionCode, hostToken: identity.hostToken });
   } else if (identity.teamId) {
-    s.emit('identifyTeam', { sessionCode: currentSessionCode, teamId: identity.teamId });
+    s.emit('identifyTeam', { sessionCode: currentSessionCode, teamId: identity.teamId, teamToken: identity.teamToken });
   }
 }
 

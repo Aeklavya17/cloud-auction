@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { sessionDB, teamDB, stripSecrets } = require('../services/db');
-const { newToken, checkPinRequest } = require('../services/auth');
+const { sessionDB, teamDB, stripSecrets, publicTeam } = require('../services/db');
+const { newToken, checkPinRequest, requireTeacher } = require('../services/auth');
 
 // Create a new session
-router.post('/', async (req, res) => {
+router.post('/', requireTeacher, async (req, res) => {
   try {
     const { code, startingCC, maxTeams, teacherId } = req.body;
     if (!code) return res.status(400).json({ error: 'Session code is required' });
@@ -56,7 +56,7 @@ router.get('/:code', async (req, res) => {
 
     // Also get teams for this session
     const teams = await teamDB.getBySession(session.id);
-    res.json({ ...stripSecrets(session), teams });
+    res.json({ ...stripSecrets(session), teams: teams.map(publicTeam) });
   } catch (error) {
     console.error('Get session error:', error);
     res.status(500).json({ error: 'Failed to get session' });
@@ -64,7 +64,7 @@ router.get('/:code', async (req, res) => {
 });
 
 // Update session status
-router.patch('/:id/status', async (req, res) => {
+router.patch('/:id/status', requireTeacher, async (req, res) => {
   try {
     const { status } = req.body;
     const result = await sessionDB.update(req.params.id, { status });

@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const { caseStudyDB, sessionCaseStudyDB, serviceCatalogDB, auctionItemDB } = require('../services/db');
+const { caseStudyDB, sessionCaseStudyDB, serviceCatalogDB, auctionItemDB, publicCaseStudy, publicAuctionItem } = require('../services/db');
+const { requireTeacher } = require('../services/auth');
 const { analyzeCaseStudy } = require('../services/ai');
 const { getPastRecommendations, buildEnhancedPrompt } = require('../services/aiMemory');
 
@@ -9,7 +10,7 @@ const { getPastRecommendations, buildEnhancedPrompt } = require('../services/aiM
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 // Upload and process a case study
-router.post('/', upload.single('file'), async (req, res) => {
+router.post('/', requireTeacher, upload.single('file'), async (req, res) => {
   try {
     const { title, rawText, sessionId } = req.body;
     let text = rawText || '';
@@ -126,7 +127,7 @@ router.post('/', upload.single('file'), async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const caseStudies = await caseStudyDB.listAll();
-    res.json(caseStudies);
+    res.json(caseStudies.map(publicCaseStudy));
   } catch (error) {
     console.error('List case studies error:', error);
     res.status(500).json({ error: 'Failed to list case studies' });
@@ -138,7 +139,7 @@ router.get('/:id', async (req, res) => {
   try {
     const cs = await caseStudyDB.getById(req.params.id);
     if (!cs) return res.status(404).json({ error: 'Case study not found' });
-    res.json(cs);
+    res.json(publicCaseStudy(cs));
   } catch (error) {
     console.error('Get case study error:', error);
     res.status(500).json({ error: 'Failed to get case study' });
@@ -154,7 +155,7 @@ router.get('/session/:sessionId', async (req, res) => {
     const enriched = await Promise.all(scs.map(async (sc) => {
       const cs = await caseStudyDB.getById(sc.caseStudyId);
       const items = await auctionItemDB.getBySessionCaseStudy(sc.id);
-      return { ...sc, caseStudy: cs, auctionItems: items };
+      return { ...sc, caseStudy: cs && publicCaseStudy(cs), auctionItems: items.map(publicAuctionItem) };
     }));
 
     res.json(enriched);

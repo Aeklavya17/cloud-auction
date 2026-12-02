@@ -9,7 +9,7 @@ import AuctionTimer from '@/components/AuctionTimer';
 import ServiceCard from '@/components/ServiceCard';
 import TeacherAuthModal from '@/components/TeacherAuthModal';
 import { api } from '@/lib/api';
-import { getSocket, initSocket, disconnectSocket, placeBid as emitBid, startAuction as emitStart } from '@/lib/socket';
+import { getSocket, initSocket, disconnectSocket, placeBid as emitBid, startAuction as emitStart, teamCredentialKey } from '@/lib/socket';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 
@@ -30,6 +30,7 @@ export default function AuctionPage() {
   const [currentCC, setCurrentCC] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
   const [isTeacher, setIsTeacher] = useState(false);
+  const [isTeamVerified, setIsTeamVerified] = useState(false);
   // Host access is granted by the server, never inferred from the URL. 'denied' means we
   // could not present a valid host token for this session.
   const [hostState, setHostState] = useState<'idle' | 'checking' | 'authorized' | 'denied'>('idle');
@@ -108,7 +109,12 @@ export default function AuctionPage() {
 
     disconnectSocket();
     setIsConnected(false);
-    const socket = initSocket(finalCode, isHostAttempt ? { hostToken } : { teamId: finalTId });
+    setIsTeamVerified(false);
+    let teamToken: string | undefined;
+    if (finalTId) {
+      try { teamToken = localStorage.getItem(teamCredentialKey(finalCode, finalTId)) || undefined; } catch {}
+    }
+    const socket = initSocket(finalCode, isHostAttempt ? { hostToken } : { teamId: finalTId, teamToken });
 
     socket.on('joinedSession', () => {
       setIsConnected(true);
@@ -121,6 +127,13 @@ export default function AuctionPage() {
       setHostState('authorized');
     });
 
+    socket.on('teamIdentified', ({ teamName: identifiedName }) => {
+      setTeamName(identifiedName);
+      setIsTeamVerified(true);
+    });
+
+    socket.on('disconnect', () => setIsTeamVerified(false));
+
     socket.on('authError', (data: any) => {
       toast.error(data?.message || 'Not authorized');
       if (isHostAttempt) {
@@ -128,6 +141,8 @@ export default function AuctionPage() {
         setHostState('denied');
         // A stale token from a deleted or recreated session would otherwise fail forever.
         try { sessionStorage.removeItem(`cloudbid_host_${finalCode}`); } catch {}
+      } else {
+        setIsTeamVerified(false);
       }
     });
 
@@ -743,7 +758,7 @@ export default function AuctionPage() {
                               <Crown size={16} color="var(--accent-gold)" /> You are the highest bidder
                             </button>
                           ) : (
-                            <button onClick={handleBid} className="btn-primary" style={{ width: '100%' }}>
+                            <button onClick={handleBid} disabled={!isTeamVerified} className="btn-primary" style={{ width: '100%' }}>
                               <Gavel size={16} /> Place Next Bid: {getNextBidAmount(activeItem.currentPrice || activeItem.basePrice || 0)} CC
                             </button>
                           )}
@@ -756,7 +771,13 @@ export default function AuctionPage() {
                           <button onClick={() => handleInitiateSale(activeItem.id)} className="btn-primary" style={{ flex: 1, minWidth: 120 }}>
                             Final Call (Sell)
                           </button>
-                          <button onClick={() => handleMarkUnsold(activeItem.id)} className="btn-danger" style={{ flex: 1, minWidth: 120 }}>
+                          <button
+                            onClick={() => handleMarkUnsold(activeItem.id)}
+                            disabled={Boolean(activeItem.leadingTeamId || activeItem.bidCount > 0)}
+                            title="Only items without bids can be marked unsold"
+                            className="btn-danger"
+                            style={{ flex: 1, minWidth: 120 }}
+                          >
                             Skip / Unsold
                           </button>
                         </div>

@@ -6,6 +6,7 @@ import { Users, LogIn, UserPlus, Zap, CheckCircle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import GlassCard from '@/components/GlassCard';
 import { api } from '@/lib/api';
+import { teamCredentialKey } from '@/lib/socket';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
 
@@ -26,7 +27,15 @@ export default function StudentPortal() {
     setIsJoining(true);
     try {
       const memberList = members.split(',').map(m => m.trim()).filter(Boolean);
-      const team = await api.joinTeam({ sessionCode, teamName, members: memberList });
+      const code = sessionCode.trim();
+      const name = teamName.trim();
+      const registrationKey = `cloudbid_registration_${JSON.stringify([code, name.toLowerCase()])}`;
+      const savedTeamId = localStorage.getItem(registrationKey);
+      const teamToken = savedTeamId ? localStorage.getItem(teamCredentialKey(code, savedTeamId)) || undefined : undefined;
+      const team = await api.joinTeam({ sessionCode: code, teamName: name, members: memberList, teamToken });
+      localStorage.setItem(teamCredentialKey(code, team.id), team.teamToken);
+      localStorage.setItem(registrationKey, team.id);
+      setSessionCode(code);
       setJoinedTeam(team);
       toast.success(`Welcome, Team ${teamName}! 🎉`);
     } catch (err: any) {
@@ -138,7 +147,7 @@ export default function StudentPortal() {
 
                   <button
                     className="btn-primary"
-                    onClick={() => router.push(`/auction?session=${sessionCode}&teamId=${joinedTeam.id}&teamName=${encodeURIComponent(joinedTeam.name)}&cc=${joinedTeam.currentCC}`)}
+                    onClick={() => router.push(`/auction?${new URLSearchParams({ session: sessionCode, teamId: joinedTeam.id })}`)}
                     style={{ width: '100%' }}
                   >
                     Enter Live Auction Deck →

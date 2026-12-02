@@ -16,6 +16,9 @@ router.get('/score/:teamId/:sessionCaseStudyId', async (req, res) => {
       req.params.sessionCaseStudyId
     );
     if (!score) return res.status(404).json({ error: 'Score not found' });
+    const study = await sessionCaseStudyDB.getById(req.params.sessionCaseStudyId);
+    const session = study && await sessionDB.getById(study.sessionId);
+    if (session?.status !== 'completed') return res.status(404).json({ error: 'Results are available after the auction' });
     res.json(score);
   } catch (error) {
     console.error('Get score error:', error);
@@ -28,6 +31,7 @@ router.get('/session/:sessionCode/team/:teamId', async (req, res) => {
   try {
     const session = await sessionDB.getByCode(req.params.sessionCode);
     if (!session) return res.status(404).json({ error: 'Session not found' });
+    if (session.status !== 'completed') return res.status(404).json({ error: 'Results are available after the auction' });
 
     const teamScore = await scoreResultDB.getBySessionAndTeam(session.id, req.params.teamId);
 
@@ -69,6 +73,7 @@ router.get('/debrief/:sessionCode/:teamId', async (req, res) => {
   try {
     const session = await sessionDB.getByCode(sessionCode);
     if (!session) return res.status(404).json({ error: 'Session not found' });
+    if (session.status !== 'completed') return res.status(404).json({ error: 'Results are available after the auction' });
 
     const scoreResult = await scoreResultDB.getBySessionAndTeam(session.id, teamId);
     if (!scoreResult) return res.status(404).json({ error: 'Score not found for this team' });
@@ -128,13 +133,6 @@ router.get('/live/:sessionCode', async (req, res) => {
     // Fetch all teams
     const teams = await teamDB.getBySession(session.id);
     
-    // Fetch all sold items
-    const scsList = await sessionCaseStudyDB.getBySession(session.id);
-    let allItems = [];
-    if (scsList.length > 0) {
-      allItems = await auctionItemDB.getBySessionCaseStudy(scsList[0].id);
-    }
-
     const teamScores = {};
     teams.forEach(t => {
       teamScores[t.id] = {
@@ -146,11 +144,12 @@ router.get('/live/:sessionCode', async (req, res) => {
       };
     });
 
-    for (const item of allItems) {
-      if (item.status === 'sold' && item.leadingTeamId) {
-        const tScore = teamScores[item.leadingTeamId];
-        if (tScore) {
-          tScore.totalPoints += item.isOptimal ? 100 : 0;
+    if (session.status === 'completed') {
+      const [study] = await sessionCaseStudyDB.getBySession(session.id);
+      const items = study ? await auctionItemDB.getBySessionCaseStudy(study.id) : [];
+      for (const item of items) {
+        if (item.status === 'sold' && item.isOptimal && teamScores[item.leadingTeamId]) {
+          teamScores[item.leadingTeamId].totalPoints += 100;
         }
       }
     }
@@ -177,6 +176,7 @@ router.get('/:sessionCode', async (req, res) => {
   try {
     const session = await sessionDB.getByCode(req.params.sessionCode);
     if (!session) return res.status(404).json({ error: 'Session not found' });
+    if (session.status !== 'completed') return res.json([]);
 
     const leaderboard = await scoreResultDB.getLeaderboard(session.id);
     
@@ -187,7 +187,6 @@ router.get('/:sessionCode', async (req, res) => {
         ...entry,
         teamName: team?.name || entry.teamName,
         currentCC: team?.currentCC || 0,
-        members: team?.members || [],
       };
     }));
 

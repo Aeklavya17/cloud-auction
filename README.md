@@ -77,6 +77,10 @@ To verify the backend image locally with Docker running, use `docker build -t cl
 
 ## Features
 
+Students join with the classroom session code, team name, and member names. The browser that registers the team keeps its private bidding credential and can reopen the auction without another sign-in. Use one bidding browser per team. The auction link can open the catalog in another browser, and bidding stays with the registered browser.
+
+Deploy frontend and backend authentication changes together between classes. Start a fresh classroom session after this upgrade so every team gets a bidding credential at registration.
+
 - Real-time bidding with Socket.io
 - AI-powered service recommendations through Groq or OpenRouter
 - Team and session management

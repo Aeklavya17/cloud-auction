@@ -17,12 +17,13 @@ const {
   caseStudyDB,
   placeBidTransaction,
   settleItemSaleTransaction,
+  publicAuctionItem,
 } = require('./services/db');
 const AuctionTimerEngine = require('./services/auctionTimer');
 const { computeAuctionScore, buildDebrief } = require('./services/scoring');
 const { recordOutcome } = require('./services/aiMemory');
 const { seedServices } = require('./seed/seedServices');
-const { getTeacherPin, safeEqual } = require('./services/auth');
+const { getTeacherPin, safeEqual, verifyTeamToken } = require('./services/auth');
 
 // Routes
 const sessionsRouter = require('./routes/sessions');
@@ -135,6 +136,7 @@ io.on('connection', (socket) => {
 
   // Join a session room
   socket.on('joinSession', (sessionCode) => {
+    if (typeof sessionCode !== 'string' || !sessionCode || sessionCode.length > 100) return;
     socket.join(sessionCode);
     console.log(`📎 ${socket.id} joined session: ${sessionCode}`);
     socket.emit('joinedSession', { sessionCode, socketId: socket.id });
@@ -165,18 +167,20 @@ io.on('connection', (socket) => {
   // Bind this socket to one team. Bids are attributed from here, so a student cannot bid
   // as a rival team by editing the payload.
   socket.on('identifyTeam', async (data) => {
-    const { sessionCode, teamId } = data || {};
+    const { sessionCode, teamId, teamToken } = data || {};
+    delete socket.data.teamId;
+    delete socket.data.teamSessionCode;
     try {
       const session = await sessionDB.getByCode(sessionCode);
-      const team = teamId ? await teamDB.getById(teamId) : null;
-      if (!session || !team || team.sessionId !== session.id) {
-        socket.emit('authError', { message: 'Team not found in this session' });
+      const team = typeof teamId === 'string' && teamId ? await teamDB.getById(teamId) : null;
+      if (!session || !team || team.sessionId !== session.id || !verifyTeamToken(team, teamToken)) {
+        socket.emit('authError', { message: 'This browser is not registered to bid for that team. Open the auction from Student Join.' });
         return;
       }
 
       socket.data.teamId = team.id;
       socket.data.teamName = team.name;
-      socket.data.sessionCode = sessionCode;
+      socket.data.teamSessionCode = sessionCode;
       socket.emit('teamIdentified', { teamId: team.id, teamName: team.name });
     } catch (error) {
       console.error('Team identify error:', error);
@@ -191,7 +195,7 @@ io.on('connection', (socket) => {
     try {
       // Identity comes from the socket, not the payload.
       const teamId = socket.data?.teamId;
-      if (!teamId || socket.data.sessionCode !== sessionCode) {
+      if (!teamId || socket.data.teamSessionCode !== sessionCode) {
         socket.emit('bidError', { message: 'Rejoin the session before bidding' });
         return;
       }
@@ -236,7 +240,7 @@ io.on('connection', (socket) => {
         timestamp: new Date().toISOString(),
       });
 
-      io.to(sessionCode).emit('auctionItemUpdated', item);
+      io.to(sessionCode).emit('auctionItemUpdated', publicAuctionItem(item));
 
     } catch (error) {
       console.error('Bid error:', error);
@@ -246,7 +250,7 @@ io.on('connection', (socket) => {
 
   // Start auction for an item
   socket.on('startAuction', async (data) => {
-    const { sessionCode, auctionItemId } = data;
+    const { sessionCode, auctionItemId } = data || {};
     if (!requireHost(socket, sessionCode)) return;
 
     try {
@@ -263,7 +267,7 @@ io.on('connection', (socket) => {
 
       io.to(sessionCode).emit('auctionStarted', {
         auctionItemId,
-        item,
+        item: publicAuctionItem(item),
         timerDuration: 30000,
       });
     } catch (error) {
@@ -274,7 +278,7 @@ io.on('connection', (socket) => {
 
   // Initiate the final 5s sale countdown
   socket.on('initiateSale', async (data) => {
-    const { sessionCode, auctionItemId } = data;
+    const { sessionCode, auctionItemId } = data || {};
     if (!requireHost(socket, sessionCode)) return;
 
     try {
@@ -292,7 +296,7 @@ io.on('connection', (socket) => {
 
   // Mark item as unsold and skip it
   socket.on('markUnsold', async (data) => {
-    const { sessionCode, auctionItemId } = data;
+    const { sessionCode, auctionItemId } = data || {};
     if (!requireHost(socket, sessionCode)) return;
 
     try {
@@ -301,7 +305,7 @@ io.on('connection', (socket) => {
         timerEngine.stopTimer(auctionItemId);
         io.to(sessionCode).emit('itemUnsold', { auctionItemId, serviceName: item.serviceName });
       } else {
-        socket.emit('auctionError', { message: 'This item cannot be skipped' });
+        socket.emit('auctionError', { message: 'Only live items without bids can be skipped' });
       }
     } catch (error) {
       console.error('Mark unsold error:', error);
@@ -310,7 +314,7 @@ io.on('connection', (socket) => {
 
   // End the entire auction session
   socket.on('endAuction', async (data) => {
-    const { sessionCode } = data;
+    const { sessionCode } = data || {};
     if (!requireHost(socket, sessionCode)) return;
 
     // Taken from the authenticated socket, not the payload — otherwise a host of one

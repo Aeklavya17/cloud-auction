@@ -2,32 +2,38 @@ const express = require('express');
 const router = express.Router();
 const {
   auctionItemDB, serviceCatalogDB, bidDB, teamDB, teamPurchaseDB,
-  sessionDB, sessionCaseStudyDB, settleItemSaleTransaction,
+  sessionDB, sessionCaseStudyDB, settleItemSaleTransaction, publicAuctionItem,
 } = require('../services/db');
-const { safeEqual } = require('../services/auth');
+const { safeEqual, requireTeacher } = require('../services/auth');
 
 router.get('/live/:code', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const session = await sessionDB.getByCode(req.params.code);
     if (!session) return res.status(404).json({ error: 'Session not found' });
-    const [study] = await sessionCaseStudyDB.getBySession(session.id);
+    const teamId = typeof req.query.teamId === 'string' ? req.query.teamId.trim() : '';
+    const [[study], initialTeam] = await Promise.all([
+      sessionCaseStudyDB.getBySession(session.id),
+      teamId ? teamDB.getById(teamId) : null,
+    ]);
+    let team = initialTeam;
     let items = study ? await auctionItemDB.getBySessionCaseStudy(study.id) : [];
     const due = items.find(item => item.status === 'active' && item.salePending && item.timerEndsAt <= Date.now());
     if (due) {
       await settleItemSaleTransaction(due.id, { requireDue: true });
-      items = await auctionItemDB.getBySessionCaseStudy(study.id);
+      [items, team] = await Promise.all([
+        auctionItemDB.getBySessionCaseStudy(study.id),
+        teamId ? teamDB.getById(teamId) : null,
+      ]);
     }
     const active = items.find(item => item.status === 'active');
     const revision = active ? `${active.id}:${active.bidCount}` : '';
-    const teamId = typeof req.query.teamId === 'string' ? req.query.teamId.trim() : '';
-    const team = teamId ? await teamDB.getById(teamId) : null;
     const bids = active && revision !== req.query.revision ? await bidDB.getByAuctionItem(active.id) : null;
     const isHost = session.hostToken && safeEqual(req.get('x-host-token'), session.hostToken);
     res.json({
       status: session.status,
       serverTime: Date.now(),
-      items: isHost ? items : items.map(({ isOptimal, aiRationale, ...item }) => item),
+      items: isHost ? items : items.map(publicAuctionItem),
       currentCC: team?.sessionId === session.id ? team.currentCC : null,
       revision,
       bids: bids?.slice(0, 20) ?? null,
@@ -42,7 +48,7 @@ router.get('/live/:code', async (req, res) => {
 router.get('/items/:sessionCaseStudyId', async (req, res) => {
   try {
     const items = await auctionItemDB.getBySessionCaseStudy(req.params.sessionCaseStudyId);
-    res.json(items);
+    res.json(items.map(publicAuctionItem));
   } catch (error) {
     console.error('Get auction items error:', error);
     res.status(500).json({ error: 'Failed to get auction items' });
@@ -54,7 +60,7 @@ router.get('/items/item/:auctionItemId', async (req, res) => {
   try {
     const item = await auctionItemDB.getById(req.params.auctionItemId);
     if (!item) return res.status(404).json({ error: 'Auction item not found' });
-    res.json(item);
+    res.json(publicAuctionItem(item));
   } catch (error) {
     console.error('Get auction item error:', error);
     res.status(500).json({ error: 'Failed to get auction item' });
@@ -62,7 +68,7 @@ router.get('/items/item/:auctionItemId', async (req, res) => {
 });
 
 // Create auction items from service catalog for a session case study
-router.post('/items/generate', async (req, res) => {
+router.post('/items/generate', requireTeacher, async (req, res) => {
   try {
     const { sessionCaseStudyId, serviceIds } = req.body;
     if (!sessionCaseStudyId || !serviceIds || !serviceIds.length) {

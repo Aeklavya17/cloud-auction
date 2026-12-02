@@ -97,10 +97,10 @@ async function seedServices() {
   console.log('🌱 Seeding cloud services catalog...');
   
   // Check if already seeded
-  const existing = await serviceCatalogDB.listAll();
+  const existing = await serviceCatalogDB.listAll(1);
   if (existing.length > 0) {
-    console.log(`ℹ️  Already have ${existing.length} services. Skipping seed.`);
-    return existing;
+    console.log('ℹ️  Service catalog already exists. Skipping seed.');
+    return;
   }
 
   let count = 0;

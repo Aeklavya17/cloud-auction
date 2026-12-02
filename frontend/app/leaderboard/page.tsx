@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Trophy, Crown, Medal, Star, TrendingUp, Users, Zap, Sparkles } from 'lucide-react';
+import { Trophy, Crown, Medal, Star, TrendingUp, Zap, Sparkles } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import GlassCard from '@/components/GlassCard';
 import { api } from '@/lib/api';
@@ -144,7 +144,7 @@ export default function LeaderboardPage() {
               Arena <span style={{ color: 'var(--accent-gold)' }}>Leaderboard</span>
             </h1>
             <p className="section-subtitle">
-              Live standings & architectural efficiency scores across competing teams.
+              Live standings reflect remaining credits. Architecture scores appear after the auction.
             </p>
           </motion.div>
 
@@ -306,11 +306,6 @@ export default function LeaderboardPage() {
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>{team.teamName}</div>
-                          {team.members && team.members.length > 0 && (
-                            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                              <Users size={12} /> {team.members.join(', ')}
-                            </div>
-                          )}
                         </div>
 
                         {/* Points Display + Animated Pop-up Pill */}

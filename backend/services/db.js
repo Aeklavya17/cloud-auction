@@ -58,7 +58,40 @@ function stripSecrets(session) {
 // ==================== TEAMS ====================
 const teamsRef = db.collection(COLLECTIONS.TEAMS);
 
+function publicTeam({ joinTokenHash, lastHintAt, members, ...team }) {
+  return team;
+}
+
+function publicAuctionItem({ isOptimal, aiRationale, ...item }) {
+  return item;
+}
+
+function publicCaseStudy({ referenceServices, ...caseStudy }) {
+  return caseStudy;
+}
+
 const teamDB = {
+  async register(sessionId, name, members, joinTokenHash) {
+    const ref = teamsRef.doc();
+    return db.runTransaction(async tx => {
+      const sessionRef = sessionsRef.doc(sessionId);
+      const session = (await tx.get(sessionRef)).data();
+      if (!session) return { error: 'Session not found', status: 404 };
+      const teams = await tx.get(teamsRef.where('sessionId', '==', sessionId));
+      const existing = teams.docs.find(doc => doc.data().name.toLowerCase() === name.toLowerCase());
+      if (existing) return { team: existing.data(), created: false };
+      if (session.status === 'completed') return { error: 'This auction has ended', status: 409 };
+      if (teams.size >= session.maxTeams) return { error: 'Maximum teams reached for this session', status: 409 };
+      const team = {
+        id: ref.id, sessionId, name, members, joinTokenHash,
+        currentCC: session.startingCC, createdAt: new Date().toISOString(),
+      };
+      tx.set(ref, team);
+      tx.update(sessionRef, { teamRegistrationVersion: (session.teamRegistrationVersion || 0) + 1 });
+      return { team, created: true };
+    });
+  },
+
   async create(data) {
     const docRef = teamsRef.doc();
     const team = {
@@ -98,6 +131,17 @@ const teamDB = {
 
   async updateCC(id, newCC) {
     await teamsRef.doc(id).update({ currentCC: newCC });
+  },
+
+  async reserveHint(id) {
+    const ref = teamsRef.doc(id);
+    return db.runTransaction(async tx => {
+      const team = (await tx.get(ref)).data();
+      const now = Date.now();
+      if (!team || now - (team.lastHintAt || 0) < 15000) return false;
+      tx.update(ref, { lastHintAt: now });
+      return true;
+    });
   },
 };
 
@@ -203,8 +247,9 @@ const serviceCatalogDB = {
     return snap.docs.map(d => d.data());
   },
 
-  async listAll() {
-    const snap = await serviceCatalogRef.get();
+  async listAll(limit) {
+    const query = limit === undefined ? serviceCatalogRef : serviceCatalogRef.limit(limit);
+    const snap = await query.get();
     return snap.docs.map(d => d.data());
   },
 };
@@ -275,6 +320,7 @@ const auctionItemDB = {
       } else if (item.status !== 'active' || (item.salePending && (action === 'sale' || item.timerEndsAt <= Date.now()))) {
         return null;
       }
+      if (action === 'skip' && (item.leadingTeamId || item.bidCount > 0)) return null;
       const update = action === 'skip'
         ? { status: 'unsold', timerEndsAt: null, salePending: false }
         : { status: 'active', timerEndsAt: Date.now() + (action === 'sale' ? 5000 : 30000), salePending: action === 'sale' };
@@ -595,6 +641,9 @@ module.exports = {
   scoreResultDB,
   aiMemoryDB,
   stripSecrets,
+  publicTeam,
+  publicAuctionItem,
+  publicCaseStudy,
   placeBidTransaction,
   settleItemSaleTransaction,
 };

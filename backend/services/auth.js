@@ -51,6 +51,17 @@ function newToken() {
   return crypto.randomBytes(24).toString('hex');
 }
 
+function hashTeamToken(token) {
+  return typeof token === 'string' && /^[a-f0-9]{48}$/.test(token)
+    ? crypto.createHash('sha256').update(token).digest('hex')
+    : '';
+}
+
+function verifyTeamToken(team, token) {
+  const hash = hashTeamToken(token);
+  return Boolean(hash && team?.joinTokenHash && safeEqual(hash, team.joinTokenHash));
+}
+
 // Per-IP throttle on PIN submissions. The generated PIN is only 32 bits, so without this
 // it is guessable over the network in minutes.
 const MAX_ATTEMPTS = 5;
@@ -91,7 +102,7 @@ function checkPinRequest(req, res) {
     return false;
   }
 
-  if (!verifyTeacherPin(req.body?.pin)) {
+  if (!verifyTeacherPin(req.get('x-teacher-pin') || req.body?.pin)) {
     recordPinAttempt(ip);
     res.status(401).json({ error: 'Incorrect teacher PIN' });
     return false;
@@ -101,10 +112,17 @@ function checkPinRequest(req, res) {
   return true;
 }
 
+function requireTeacher(req, res, next) {
+  if (checkPinRequest(req, res)) next();
+}
+
 module.exports = {
   getTeacherPin,
   verifyTeacherPin,
   newToken,
+  hashTeamToken,
+  verifyTeamToken,
+  requireTeacher,
   safeEqual,
   isPinLocked,
   recordPinAttempt,
