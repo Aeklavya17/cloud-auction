@@ -12,8 +12,15 @@ let serviceAccount;
 if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
   try {
     serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
-  } catch (err) {
-    console.error('Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err.message);
+  } catch {
+    // JSON.parse error messages can contain excerpts of the credential.
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain the raw Firebase service account JSON object');
+  }
+  if (!serviceAccount || typeof serviceAccount !== 'object' ||
+      !['project_id', 'client_email', 'private_key'].every(
+        key => typeof serviceAccount[key] === 'string' && serviceAccount[key].trim()
+      )) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must include project_id, client_email, and private_key');
   }
 }
 
@@ -29,8 +36,14 @@ if (!serviceAccount) {
 
 let app;
 if (getApps().length === 0 && serviceAccount) {
+  let credential;
+  try {
+    credential = cert(serviceAccount);
+  } catch {
+    throw new Error('Firebase service account credentials are invalid. Use a Firebase Admin service account key JSON file.');
+  }
   app = initializeApp({
-    credential: cert(serviceAccount),
+    credential,
     projectId: serviceAccount.project_id,
     storageBucket: `${serviceAccount.project_id}.firebasestorage.app`,
   });
